@@ -6,7 +6,7 @@ from urllib.parse import urljoin
 # Configuration
 URLS = {
     'prod': 'https://checkjari.com',
-    'dev': 'https://kids-library-git-dev-hannas-projects-f9ed017f.vercel.app'
+    'dev': 'https://kids-library-git-dev-hannas-projects-23405f99.vercel.app'
 }
 
 def check_site_health(env):
