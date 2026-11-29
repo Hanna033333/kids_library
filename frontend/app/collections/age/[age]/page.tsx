@@ -6,6 +6,12 @@ interface Props {
     params: Promise<{ age: string }>
 }
 
+export const revalidate = 86400
+
+export function generateStaticParams() {
+    return ['0-3', '4-7', '8-12', 'teen'].map((age) => ({ age }))
+}
+
 const ageDisplayNames: Record<string, string> = {
     '0-3': '0~3세', '4-7': '4~7세', '8-12': '8~12세', 'teen': '13세 이상'
 }

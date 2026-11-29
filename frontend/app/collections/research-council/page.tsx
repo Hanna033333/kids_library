@@ -26,7 +26,7 @@ export const metadata: Metadata = {
     robots: { index: true, follow: true, googleBot: { index: true, follow: true } }
 }
 
-export const dynamic = 'force-dynamic'
+export const revalidate = 86400
 
 export default function ResearchCouncilPage() {
     return <ResearchCouncilClient />

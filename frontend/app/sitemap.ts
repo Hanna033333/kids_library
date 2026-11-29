@@ -26,7 +26,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         { url: `${baseUrl}/caldecott`, lastModified: new Date(), changeFrequency: 'weekly', priority: 0.9 }
     ]
 
-    // AI curation tags (New semantic path parameter style)
+    // AI curation tags (Canonical semantic path parameter style — force-dynamic /books?curation=... 중복 제거)
     VALID_TAXONOMY.forEach((item) => {
         routes.push({
             url: `${baseUrl}/collections/curation/${encodeURIComponent(item.slug)}`,
@@ -34,17 +34,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
             changeFrequency: 'weekly',
             priority: 0.9,
         })
-        // Fallback backward compatibility
-        routes.push({
-            url: `${baseUrl}/books?curation=${encodeURIComponent(item.slug)}`,
-            lastModified: new Date(),
-            changeFrequency: 'weekly',
-            priority: 0.8,
-        })
     })
 
     // Additional specific curations
-    const specialCurations = ['winter-vacation', 'summer-vacation', 'research-council', 'caldecott', 'textbook', '교과서수록']
+    const specialCurations = ['winter-vacation', 'summer-vacation', 'research-council', 'caldecott', 'textbook']
     specialCurations.forEach((curation) => {
         routes.push({
             url: `${baseUrl}/collections/curation/${encodeURIComponent(curation)}`,
@@ -52,26 +45,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
             changeFrequency: 'weekly',
             priority: 0.9,
         })
-        // Fallback backward compatibility
-        routes.push({
-            url: `${baseUrl}/books?curation=${encodeURIComponent(curation)}`,
-            lastModified: new Date(),
-            changeFrequency: 'weekly',
-            priority: 0.8,
-        })
     })
 
-    // 교과서 수록도서 학년별 상세 경로 추가 (SEO 색인 극대화)
+    // 교과서 수록도서 학년별 상세 경로 (영문 canonical 슬러그만 유지하여 중복 SSR 절감)
     const textbookGrades = ['초등1학년', '초등2학년', '초등3학년', '초등4학년', '초등5학년', '초등6학년']
-    textbookGrades.forEach((grade, idx) => {
-        // 한글 쿼리
-        routes.push({
-            url: `${baseUrl}/books?curation=%EA%B5%90%EA%B3%BC%EC%84%9C%EC%88%98%EB%A1%9D&tag=${encodeURIComponent(grade)}`,
-            lastModified: new Date(),
-            changeFrequency: 'weekly',
-            priority: 0.88,
-        })
-        // 영문 슬러그 쿼리
+    textbookGrades.forEach((grade) => {
         routes.push({
             url: `${baseUrl}/books?curation=textbook&tag=${encodeURIComponent(grade)}`,
             lastModified: new Date(),

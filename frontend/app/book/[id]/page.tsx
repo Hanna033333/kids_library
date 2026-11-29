@@ -13,8 +13,8 @@ interface Props {
     params: Promise<{ id: string }>
 }
 
-// 1시간마다 백그라운드 재검증 (ISR) — 신규 도서관 청구기호 적재 시 캐시 반영 지연 최소화
-export const revalidate = 3600
+// 7일 주기 ISR 캐싱 (실시간 대출·청구기호·찜 상태는 클라이언트에서 조회, 긴급 갱신은 /api/revalidate 사용)
+export const revalidate = 604800
 export const dynamicParams = true
 
 // 빌드 타임에 상위 100개의 핵심 도서 상세 페이지를 정적 프리렌더링하여 초고속 응답 보장

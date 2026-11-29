@@ -1,8 +1,65 @@
+# 주요 검색엔진(Google, Naver Yeti, Bing 등) 허용
 User-agent: *
 Allow: /
 Disallow: /api/
+Disallow: /auth
 Disallow: /login
 Disallow: /signup
+Disallow: /my-library
+Disallow: /my-page
+Disallow: /books?q=
+
+# AI 학습 크롤러 및 과도한 스팸/SEO 봇 차단 (Vercel Fluid Active CPU 절감)
+User-agent: GPTBot
+Disallow: /
+
+User-agent: ChatGPT-User
+Disallow: /
+
+User-agent: OAI-SearchBot
+Disallow: /
+
+User-agent: ClaudeBot
+Disallow: /
+
+User-agent: anthropic-ai
+Disallow: /
+
+User-agent: Bytespider
+Disallow: /
+
+User-agent: CCBot
+Disallow: /
+
+User-agent: Amazonbot
+Disallow: /
+
+User-agent: meta-externalagent
+Disallow: /
+
+User-agent: FacebookBot
+Disallow: /
+
+User-agent: AhrefsBot
+Disallow: /
+
+User-agent: SemrushBot
+Disallow: /
+
+User-agent: MJ12bot
+Disallow: /
+
+User-agent: DotBot
+Disallow: /
+
+User-agent: BLEXBot
+Disallow: /
+
+User-agent: DataForSeoBot
+Disallow: /
+
+User-agent: PetalBot
+Disallow: /
 
 # Sitemap
 Sitemap: https://www.checkjari.com/sitemap.xml
