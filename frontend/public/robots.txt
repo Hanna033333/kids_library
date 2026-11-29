@@ -1,8 +1,41 @@
+# 주요 검색엔진(Google, Naver Yeti, Bing) 및 AI 검색(ChatGPT, Claude, Perplexity 등) 허용
 User-agent: *
 Allow: /
 Disallow: /api/
+Disallow: /auth
 Disallow: /login
 Disallow: /signup
+Disallow: /my-library
+Disallow: /my-page
+Disallow: /books?q=
+
+# 검색 유입과 무관한 무차별 스크래핑/SEO 분석 툴 봇만 차단 (Vercel CPU 보호)
+User-agent: Bytespider
+Disallow: /
+
+User-agent: CCBot
+Disallow: /
+
+User-agent: AhrefsBot
+Disallow: /
+
+User-agent: SemrushBot
+Disallow: /
+
+User-agent: MJ12bot
+Disallow: /
+
+User-agent: DotBot
+Disallow: /
+
+User-agent: BLEXBot
+Disallow: /
+
+User-agent: DataForSeoBot
+Disallow: /
+
+User-agent: PetalBot
+Disallow: /
 
 # Sitemap
 Sitemap: https://www.checkjari.com/sitemap.xml

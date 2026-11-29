@@ -2,7 +2,7 @@ import { Metadata } from 'next';
 import CollectionsPageClient from './CollectionsPageClient';
 import { VALID_TAXONOMY } from '@/lib/constants/taxonomy';
 
-export const revalidate = 3600;
+export const revalidate = 86400;
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://checkjari.com'),

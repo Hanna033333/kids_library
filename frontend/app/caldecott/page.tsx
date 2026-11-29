@@ -1,9 +1,11 @@
 import { Metadata } from 'next'
 import { getCaldecottBooks } from '@/lib/caldecott-api'
-import { createClient } from '@/lib/supabase-server'
+import { createClient } from '@/lib/supabase'
 import PageHeader from '@/components/PageHeader'
 import CaldecottClient from './CaldecottClient'
 import { getHighResImageUrl } from '@/lib/utils/image'
+
+export const revalidate = 86400
 
 export const metadata: Metadata = {
     metadataBase: new URL("https://checkjari.com"),
