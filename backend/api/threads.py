@@ -1004,6 +1004,69 @@ async def send_unapproved_threads_reminder(today_date: datetime.date) -> bool:
     return True
 
 
+_TRANSIENT_NETWORK_KEYWORDS = (
+    "connection reset by peer",
+    "errno 54",
+    "errno 104",
+    "server disconnected",
+    "remoteprotocolerror",
+    "broken pipe",
+    "connection aborted",
+)
+
+
+def _is_transient_network_error(exc: BaseException) -> bool:
+    """장시간 유휴 Keep-Alive 소켓 리셋(Errno 54/104) 등 일시적 네트워크 오류 여부를 판별합니다."""
+    current: Optional[BaseException] = exc
+    visited = set()
+    while current is not None and id(current) not in visited:
+        visited.add(id(current))
+        if isinstance(current, (ConnectionError, TimeoutError, httpx.TransportError)):
+            return True
+        msg = str(current).lower()
+        if any(kw in msg for kw in _TRANSIENT_NETWORK_KEYWORDS):
+            return True
+        current = current.__cause__ or current.__context__
+    return False
+
+
+async def _retry_on_transient_network_error(
+    action_name: str,
+    coro_factory,
+    max_attempts: int = 3,
+    base_delay: float = 3.0,
+):
+    """일시적 네트워크 끊김 발생 시 지수 백오프로 재시도합니다. 로직/데이터 오류는 즉시 전파합니다."""
+    for attempt in range(1, max_attempts + 1):
+        try:
+            return await coro_factory()
+        except Exception as e:
+            if not _is_transient_network_error(e) or attempt >= max_attempts:
+                raise
+            delay = base_delay * attempt
+            print(
+                f"⚠️ [스케줄러 재시도] {action_name} 일시적 네트워크 오류 "
+                f"({attempt}/{max_attempts}): {e} -> {delay:.0f}초 후 재시도"
+            )
+            await asyncio.sleep(delay)
+
+
+async def run_scheduled_stage1_generation(today_date: datetime.date, weekday: int):
+    """오후 1시 스케줄러의 1단계 시안 생성 로직 (중복 체크 포함)."""
+    today_str = today_date.strftime("%Y-%m-%d")
+    target_idx = 0 if weekday == 0 else (1 if weekday == 2 else 2)
+    curations = get_weekly_curations(today_date)
+    c_tag = curations[target_idx]["tag"].lstrip("#") if target_idx < len(curations) else ""
+
+    dup = supabase.table("threads_feeds").select("id")\
+        .eq("curation_tag", c_tag)\
+        .gte("created_at", f"{today_str}T00:00:00+09:00")\
+        .limit(1).execute()
+    if not dup.data:
+        return await execute_weekly_threads_generation(index=target_idx)
+    return dup.data[0]["id"]
+
+
 async def weekly_threads_scheduler():
     """매분마다 시간을 감지하여 월/수/금 오후 1시(13:00)에는 텍스트 시안을 자동 빌드하고, 오후 6시(18:00)에는 미승인 리마인더를 발송하며, 밤 9시 30분(육퇴 골든타임)에는 최종 승인된 피드를 발행합니다."""
     print("⏰ [Weekly Threads Scheduler] 스케줄러 태스크 가동 시작...")
@@ -1027,20 +1090,11 @@ async def weekly_threads_scheduler():
                 if last_trigger_date_1pm != today_date:
                     last_trigger_date_1pm = today_date  # 실패 여부와 무관하게 1일 1회만 시도 (매분 재시도 스팸 방지)
                     print(f"📡 [스케줄러] 오후 1시 감지. 요일: {weekday}, 날짜: {today_date} -> 1단계 텍스트 시안 생성 시작")
-                    target_idx = 0 if weekday == 0 else (1 if weekday == 2 else 2)
                     try:
-                        # 이미 오늘 동일 큐레이션 태그로 생성된 피드가 있는지 재검증
-                        today_str = today_date.strftime("%Y-%m-%d")
-                        target_idx = 0 if weekday == 0 else (1 if weekday == 2 else 2)
-                        curations = get_weekly_curations(today_date)
-                        c_tag = curations[target_idx]["tag"].lstrip("#") if target_idx < len(curations) else ""
-                        
-                        dup = supabase.table("threads_feeds").select("id")\
-                            .eq("curation_tag", c_tag)\
-                            .gte("created_at", f"{today_str}T00:00:00+09:00")\
-                            .limit(1).execute()
-                        if not dup.data:
-                            await execute_weekly_threads_generation(index=target_idx)
+                        await _retry_on_transient_network_error(
+                            "오후 1시 1단계 시안 생성",
+                            lambda: run_scheduled_stage1_generation(today_date, weekday),
+                        )
                     except Exception as e:
                         print(f"❌ [스케줄러] 1시 1단계 생성 중 에러: {e}")
                         await send_telegram_message(f"❌ [스케줄러 경고] 오후 1시 1단계 시안 생성 실패: {e}")
@@ -1051,7 +1105,10 @@ async def weekly_threads_scheduler():
                     last_trigger_date_6pm = today_date  # 실패 여부와 무관하게 1일 1회만 시도 (매분 재시도 스팸 방지)
                     print(f"📡 [스케줄러] 오후 6시 감지. 요일: {weekday}, 날짜: {today_date} -> 미승인 리마인더 체크")
                     try:
-                        await send_unapproved_threads_reminder(today_date)
+                        await _retry_on_transient_network_error(
+                            "오후 6시 승인 리마인더 확인",
+                            lambda: send_unapproved_threads_reminder(today_date),
+                        )
                     except Exception as e:
                         print(f"❌ [스케줄러] 오후 6시 리마인더 체크 중 에러: {e}")
                         await send_telegram_message(f"❌ [스케줄러 경고] 오후 6시 승인 리마인더 확인 실패: {e}")
