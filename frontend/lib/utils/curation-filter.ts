@@ -83,6 +83,21 @@ export function isSummerCurationActive(targetDate: Date = new Date()): boolean {
 }
 
 /**
+ * 크리스마스 테마 큐레이션 홈 첫 번째 섹션 고정 노출 여부 확인 (12/25까지만 활성화)
+ * KST 기준 2026년 12월 25일 23:59:59 (YYYY-MM-DD <= '2026-12-25') 까지만 true 반환
+ */
+export function isChristmasCurationActive(targetDate: Date = new Date()): boolean {
+  const utc = targetDate.getTime() + (targetDate.getTimezoneOffset() * 60 * 1000)
+  const kst = new Date(utc + (9 * 60 * 60 * 1000))
+  const yyyy = kst.getFullYear()
+  const mm = String(kst.getMonth() + 1).padStart(2, '0')
+  const dd = String(kst.getDate()).padStart(2, '0')
+  const dateStr = `${yyyy}-${mm}-${dd}`
+
+  return dateStr <= '2026-12-25'
+}
+
+/**
  * 도서 카드/상세에서 UI에 노출하지 않는 특수 태그 목록 (SSOT)
  * BookItem, BookDetailClient 등 모든 UI 컴포넌트가 이 목록을 공유합니다.
  * 연도별 시의성(Seasonal) 기획 태그(여름방학 등)는 상세 페이지 추천/배너/태그에서 제외하고

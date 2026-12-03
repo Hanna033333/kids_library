@@ -91,6 +91,8 @@ export const MARKETING_HOOKS: Record<string, string> = {
   '여름': '푸른 파도와 시원한 여름 바다',
   '가을': '낙엽 밟으며 느끼는 따스한 가을',
   '겨울': '하얀 눈 내리는 날 포근한 겨울',
+  '크리스마스': '산타를 기다리는 성탄절 그림책',
+  '새해': '한 살 더 자라는 설레는 새해',
 
   // 상상·예술
   '우리문화': '슬기와 지혜가 깃든 우리 문화',
@@ -240,6 +242,8 @@ const CATEGORY_MAP: Record<string, 'emotion' | 'social' | 'nature_science' | 'ar
   '명화': 'art_imagination',
   '건축': 'art_imagination',
   '명절': 'art_imagination',
+  '크리스마스': 'art_imagination',
+  '새해': 'art_imagination',
   '한글': 'art_imagination',
   '글쓰기': 'art_imagination',
   '모험': 'art_imagination',
@@ -312,7 +316,7 @@ export const SITUATION_PRESCRIPTIONS: SituationPrescription[] = [
     name: '정겨운 명절',
     title: '떡국부터 송편까지 우리 명절',
     description: '명절과 전통문화, 풍부한 예술 감성을 배워요.',
-    tags: ['명절', '세계역사', '전통놀이', '명화', '예술감성', '역사이야기', '건축', '연극', '음악', '스포츠'],
+    tags: ['명절', '크리스마스', '세계역사', '전통놀이', '명화', '예술감성', '역사이야기', '건축', '연극', '음악', '스포츠'],
   },
   {
     id: 'emotions',
@@ -433,6 +437,9 @@ export const TAG_SYNONYMS: Record<string, string> = {
   // 동물/식물
   '동물도감': '생명존중',
   '동물': '생명존중',
+  // 시즌/크리스마스
+  '성탄절': '크리스마스',
+  '산타': '크리스마스',
 };
 
 /**
