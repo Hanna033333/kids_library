@@ -3,10 +3,10 @@ import HomePageClient from '@/components/HomePageClient'
 import { getResearchCouncilBooks, getBooksByTag, getSummerBooks, getTextbookBooks } from '@/lib/home-api'
 import { getCaldecottBooks } from '@/lib/caldecott-api'
 import { createClient } from '@/lib/supabase'
-import { CurationTag } from '@/lib/constants/taxonomy'
+import { ALL_TAXONOMY, CurationTag } from '@/lib/constants/taxonomy'
 import weeklySchedule from '../shared/weekly_schedule.json'
 
-import { isSummerCurationActive } from '@/lib/utils/curation-filter'
+import { isSummerCurationActive, isChristmasCurationActive } from '@/lib/utils/curation-filter'
 
 export const revalidate = 3600; // 1시간 주기 ISR 캐시 활성화
 
@@ -77,6 +77,14 @@ export default async function HomePage() {
     const targetIdx = Math.floor(seededRandom() * weeklySchedule.length)
     const safeIdx = Math.max(0, Math.min(targetIdx, weeklySchedule.length - 1))
     selectedTags = weeklySchedule[safeIdx].curations as any[]
+  }
+
+  // 2026년 12월 25일(KST)까지 크리스마스 테마를 홈 첫 번째 섹션에 고정 배치 (중복 제거)
+  if (isChristmasCurationActive(now)) {
+    const christmasTag = ALL_TAXONOMY.find(t => t.tag === '크리스마스')
+    if (christmasTag) {
+      selectedTags = [christmasTag, ...selectedTags.filter(t => t.tag !== '크리스마스')]
+    }
   }
 
   // 서버 사이드 병렬 데이터 페칭 (홈 화면에서는 도서관 소장 정보 조인을 생략하여 TTFB 단축)
