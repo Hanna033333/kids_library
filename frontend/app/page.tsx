@@ -6,7 +6,7 @@ import { createClient } from '@/lib/supabase'
 import { ALL_TAXONOMY, CurationTag } from '@/lib/constants/taxonomy'
 import weeklySchedule from '../shared/weekly_schedule.json'
 
-import { isSummerCurationActive, isChristmasCurationActive } from '@/lib/utils/curation-filter'
+import { isSummerCurationActive, isChristmasCurationActive, isNewYearCurationActive } from '@/lib/utils/curation-filter'
 
 export const revalidate = 3600; // 1시간 주기 ISR 캐시 활성화
 
@@ -84,6 +84,12 @@ export default async function HomePage() {
     const christmasTag = ALL_TAXONOMY.find(t => t.tag === '크리스마스')
     if (christmasTag) {
       selectedTags = [christmasTag, ...selectedTags.filter(t => t.tag !== '크리스마스')]
+    }
+  } else if (isNewYearCurationActive(now)) {
+    // 2026년 12월 26일 ~ 2027년 1월 31일(KST)까지 새해 테마를 홈 첫 번째 섹션에 고정 배치 (중복 제거)
+    const newYearTag = ALL_TAXONOMY.find(t => t.tag === '새해')
+    if (newYearTag) {
+      selectedTags = [newYearTag, ...selectedTags.filter(t => t.tag !== '새해')]
     }
   }
 
