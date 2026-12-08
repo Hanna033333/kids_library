@@ -143,8 +143,11 @@ async def fetch_callno_on_demand(isbn: str, lib_code: str) -> Optional[str]:
                 if docs:
                     doc = docs[0].get("doc", {})
                     doc_class_no = str(doc.get("class_no", "") or "").strip()
+                    doc_vol = str(doc.get("vol", "") or "").strip().lstrip("-")
                     call_numbers = doc.get("callNumbers") or []
-                    for cn_wrap in call_numbers:
+
+                    candidates = []
+                    for idx, cn_wrap in enumerate(call_numbers):
                         cn = cn_wrap.get("callNumber", cn_wrap) if isinstance(cn_wrap, dict) else {}
                         if not isinstance(cn, dict):
                             continue
@@ -152,6 +155,8 @@ async def fetch_callno_on_demand(isbn: str, lib_code: str) -> Optional[str]:
                         book_code = str(cn.get("book_code", "") or "").strip()
                         if not class_no:
                             continue
+
+                        shelf_loc = str(cn.get("shelf_loc_name", "") or "").strip()
                         shelf_name = str(cn.get("separate_shelf_name", "") or "").strip()
                         shelf_code = str(cn.get("separate_shelf_code", "") or "").strip()
                         # 별치기호가 짧은 기호(예: '그', '아', '유')면 name 우선, 긴 설명문(예: '엄마와어린이(별치 JM)')이면 code 사용
@@ -161,13 +166,32 @@ async def fetch_callno_on_demand(isbn: str, lib_code: str) -> Optional[str]:
                             separate_shelf = shelf_code or shelf_name
                         # 내부 영문 접두어(E그, E아, E유 등) 정제
                         separate_shelf = re.sub(r"^E([가-힣])", r"\1", separate_shelf)
-                        copy_code = str(cn.get("copy_code", "") or "").strip()
+
+                        copy_code = str(cn.get("copy_code", "") or "").strip().lstrip("=")
+                        vol_code = str(cn.get("vol", "") or doc_vol).strip().lstrip("-")
 
                         base = f"{class_no}-{book_code}" if book_code else class_no
-                        if copy_code:
+                        if vol_code and base and not base.endswith(f"-{vol_code}"):
+                            base = f"{base}-{vol_code}"
+                        if copy_code and f"={copy_code}" not in base:
                             base = f"{base}={copy_code}"
-                        callno_result = f"{separate_shelf} {base}".strip() if separate_shelf else base
-                        break
+                        assembled = f"{separate_shelf} {base}".strip() if separate_shelf else base
+
+                        # 우선순위 점수: 어린이/유아 열람실 우선, 보존서고/북키트/데스크 후순위, book_code/copy_code 보유 가산
+                        score = 0
+                        if any(k in shelf_loc for k in ("어린이", "유아", "아동", "그림책")):
+                            score += 4
+                        if any(k in shelf_loc for k in ("보존", "북키트", "폐기", "데스크", "상호대차", "이동")):
+                            score -= 3
+                        if book_code:
+                            score += 2
+                        if copy_code:
+                            score += 1
+                        candidates.append((score, -idx, assembled))
+
+                    if candidates:
+                        candidates.sort(reverse=True)
+                        callno_result = candidates[0][2]
     except Exception as e:
         logger.debug(f"On-demand itemSrch failed ({lib_code}, {isbn}): {e}")
         return None

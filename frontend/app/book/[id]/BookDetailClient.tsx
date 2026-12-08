@@ -622,6 +622,7 @@ export default function BookDetailClient({
                                         {/* 1행: 설정한 도서관 선택기 */}
                                         <div className="flex items-center min-w-0">
                                             <LibrarySelector
+                                                source="book_detail_change"
                                                 autoOpen={shouldAutoOpenLibrary}
                                                 displayLibrary={effectiveLibrary}
                                                 onClose={() => setShouldAutoOpenLibrary(false)}
@@ -642,7 +643,14 @@ export default function BookDetailClient({
                                                         ) : (
                                                             <span className={`font-bold text-xl md:text-2xl tracking-normal ${displayCallNo === '보유 정보 없음' || displayCallNo === '청구기호 없음' ? 'text-gray-400' : 'text-gray-900'
                                                                 }`}>
-                                                                {displayCallNo}{book.vol && effectiveLibrary && !PLACEHOLDER_CALL_NOS.includes(displayCallNo) ? `-${book.vol}` : ''}
+                                                                {(() => {
+                                                                    const normalizedVol = book.vol ? String(book.vol).replace(/^-+/, '').trim() : '';
+                                                                    const hasVolOrCopy = (displayCallNo.match(/-/g) || []).length >= 2 || displayCallNo.includes('=');
+                                                                    if (normalizedVol && effectiveLibrary && !PLACEHOLDER_CALL_NOS.includes(displayCallNo) && !hasVolOrCopy) {
+                                                                        return `${displayCallNo}-${normalizedVol}`;
+                                                                    }
+                                                                    return displayCallNo;
+                                                                })()}
                                                             </span>
                                                         )}
                                                         {normalizedStatus && normalizedStatus.status !== "확인중" && (
@@ -685,6 +693,7 @@ export default function BookDetailClient({
                                 ) : (
                                     /* 도서관 미선택 상태 -> 클릭 시 전국 도서관 선택 바텀시트 즉시 오픈 (비로그인 전면 개방) */
                                     <LibrarySelector
+                                        source="book_detail"
                                         autoOpen={shouldAutoOpenLibrary}
                                         onClose={() => setShouldAutoOpenLibrary(false)}
                                         customTrigger={(open) => (
