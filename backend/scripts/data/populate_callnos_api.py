@@ -164,20 +164,27 @@ async def fetch_and_parse_callno(session: aiohttp.ClientSession, isbn: str, lib_
                 
                 sep_code = ""
                 book_code = ""
+                vol_code = ""
+                copy_code = ""
                 
                 if call_numbers:
                     cn = call_numbers[0].get("callNumber", {})
                     sep_code = cn.get("separate_shelf_code", "")
                     book_code = cn.get("book_code", "")
+                    vol_code = str(cn.get("vol") or doc.get("vol") or "").strip().lstrip("-")
+                    copy_code = str(cn.get("copy_code") or "").strip().lstrip("=")
                 
                 # 청구기호 성립 최소 요건: 분류기호 + 도서기호 필수
                 if not class_no or not book_code:
                     return None
                 
-                full_callno = ""
-                if sep_code:
-                    full_callno += f"{sep_code.strip()} "
-                full_callno += f"{class_no.strip()}-{book_code.strip()}"
+                base = f"{class_no.strip()}-{book_code.strip()}"
+                if vol_code and not base.endswith(f"-{vol_code}"):
+                    base = f"{base}-{vol_code}"
+                if copy_code and f"={copy_code}" not in base:
+                    base = f"{base}={copy_code}"
+
+                full_callno = f"{sep_code.strip()} {base}".strip() if sep_code else base
                 
                 return full_callno.strip()
                 
