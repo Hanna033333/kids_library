@@ -149,6 +149,64 @@ async def send_threads_text_preview(caption: str, books: List[dict], confirm_url
             print(f"❌ [Telegram] 텍스트 시안 전송 중 에러 발생: {e}")
             return False
 
+
+async def send_maker_story_preview(caption: str, episode_title: str, confirm_url: str) -> bool:
+    """
+    메이커 스토리('내 얘기') 텍스트 전용 스레드 시안과 최종 발행 승인 버튼을 텔레그램으로 전송합니다.
+    (카드뉴스 이미지 생성 단계 없이 바로 최종 발행 승인 가능)
+    """
+    bot_token = os.getenv("TELEGRAM_BOT_TOKEN")
+    chat_id = os.getenv("TELEGRAM_CHAT_ID")
+
+    if not bot_token or not chat_id:
+        print("⚠️ TELEGRAM_BOT_TOKEN 또는 TELEGRAM_CHAT_ID가 설정되어 있지 않아 메이커 스토리 미리보기 전송을 생략합니다.")
+        return False
+
+    api_base = f"https://api.telegram.org/bot{bot_token}"
+    msg_text = (
+        f"<b>[주간 내 얘기 (메이커 스토리) 시안]</b>\n"
+        f"📌 주제: <i>{html.escape(episode_title)}</i>\n\n"
+        f"📝 <b>스레드 본문 (텍스트 전용):</b>\n"
+        f"{html.escape(caption)}\n\n"
+        f"━━━━━━━━━━━━━━━━━━━\n"
+        f"📢 이번 주 수요일 '내 얘기' 시안입니다. 카드뉴스 없이 텍스트로 바로 발행됩니다.\n"
+        f"내용이 마음에 드시면 아래 버튼을 눌러 오늘 밤 9시 30분 자동 발행을 승인해 주세요!\n\n"
+        f"💡 수정을 원하시면 이 챗방에 대화하듯 피드백을 보내주시면 AI가 즉시 반영해 다시 보내드립니다."
+    )
+
+    async with httpx.AsyncClient() as client:
+        try:
+            message_response = await client.post(
+                f"{api_base}/sendMessage",
+                json={
+                    "chat_id": chat_id,
+                    "text": msg_text,
+                    "parse_mode": "HTML",
+                    "reply_markup": {
+                        "inline_keyboard": [
+                            [
+                                {
+                                    "text": "✅ 발행 승인 완료하기",
+                                    "url": confirm_url,
+                                }
+                            ]
+                        ]
+                    },
+                    "disable_web_page_preview": True,
+                },
+                timeout=10.0,
+            )
+            msg_result = message_response.json()
+            if not msg_result.get("ok"):
+                print(f"❌ [Telegram] 메이커 스토리 시안 전송 실패: {msg_result}")
+                return False
+
+            print("✅ [Telegram] 메이커 스토리 시안 미리보기 발송 완료!")
+            return True
+        except Exception as e:
+            print(f"❌ [Telegram] 메이커 스토리 시안 전송 중 에러 발생: {e}")
+            return False
+
 async def send_telegram_message(
     text: str,
     button_text: Optional[str] = None,

@@ -18,9 +18,59 @@ from core.config import THREADS_ACCESS_TOKEN, THREADS_USER_ID
 from core.taxonomy import get_weekly_curations, ALL_TAXONOMY
 from core.database import supabase
 from services.card_generator import generate_card_news
-from services.threads_publisher import upload_image_to_supabase, publish_carousel_to_threads, publish_reply_to_threads
-from services.telegram_notifier import send_threads_preview, send_threads_text_preview, send_telegram_message
-from services.ai_content import generate_ai_threads_content, apply_feedback_with_gemini
+from services.threads_publisher import (
+    upload_image_to_supabase,
+    publish_carousel_to_threads,
+    publish_text_to_threads,
+    publish_reply_to_threads,
+)
+from services.telegram_notifier import (
+    send_threads_preview,
+    send_threads_text_preview,
+    send_maker_story_preview,
+    send_telegram_message,
+)
+from services.ai_content import (
+    generate_ai_threads_content,
+    apply_feedback_with_gemini,
+    generate_ai_maker_story,
+    apply_maker_story_feedback_with_gemini,
+    get_weekly_maker_story_episode,
+)
+
+MAKER_STORY_TAG = "maker_story"
+
+
+def is_maker_story_feed(feed: dict) -> bool:
+    """해당 피드가 텍스트 전용 메이커 스토리('내 얘기') 피드인지 여부를 반환합니다."""
+    return (feed.get("curation_tag") or "").lstrip("#") == MAKER_STORY_TAG
+
+
+def _build_reply_text_and_share_url(feed: dict) -> tuple[str, str]:
+    """피드 유형(커스텀 댓글 / 메이커 스토리 / 큐레이션)에 맞는 첫 댓글 문구와 공유 URL을 반환합니다."""
+    card_descriptions = feed.get("card_descriptions")
+    if isinstance(card_descriptions, list):
+        for item in card_descriptions:
+            if isinstance(item, dict) and item.get("custom_reply_text"):
+                custom_reply = str(item["custom_reply_text"])
+                custom_share = str(item.get("custom_share_url") or "https://checkjari.com")
+                return custom_reply, custom_share
+
+    if is_maker_story_feed(feed):
+        reply_text = (
+            "6살 아이 데리고 도서관 갈 때 쓰려고 만든 '책자리'야! 우리 동네 도서관 실시간 대출 여부랑 청구기호 바로 볼 수 있어 👇\n\n"
+            "🔗 https://checkjari.com"
+        )
+        return reply_text, "https://checkjari.com"
+
+    curation_tag = feed.get("curation_tag") or "추천"
+    tag_clean = curation_tag.lstrip("#")
+    slug = get_slug_by_tag(tag_clean)
+    reply_text = (
+        f"도서관 갈 때 까먹지 않게 [내 책장]에 담아두고, 우리 동네 도서관 실시간 대출 가능 여부랑 청구기호까지 1초 만에 확인해 봐! 👇\n\n"
+        f"🔗 https://checkjari.com/c/{slug}"
+    )
+    return reply_text, f"https://checkjari.com/collections/curation/{slug}"
 
 router = APIRouter(prefix="/api/threads", tags=["threads"])
 
@@ -181,6 +231,8 @@ class ThreadsTriggerRequest(BaseModel):
 
 class WeeklyTriggerRequest(BaseModel):
     index: Optional[int] = None
+    post_type: Optional[str] = None  # "curation" | "maker_story"
+    episode_index: Optional[int] = None
 
 def select_five_books(curation_tag: str) -> List[dict]:
     """도서 데이터베이스에서 조건에 맞는 책 5권을 엄선합니다. (confidence_score 내림차순)"""
@@ -276,10 +328,45 @@ async def process_telegram_feedback(feedback_text: str):
         
     feed = db_result.data[0]
     feed_id = feed["id"]
-    book_ids = feed["book_ids"]
+    book_ids = feed.get("book_ids") or []
     old_caption = feed["content"]
     old_descriptions = feed.get("card_descriptions", []) or []
-    
+
+    # 메이커 스토리('내 얘기') 피드 피드백 처리 분기
+    if is_maker_story_feed(feed):
+        await send_telegram_message("⏳ <b>피드백을 반영하여 내 얘기(메이커 스토리) 시안을 수정하고 있습니다. 잠시만 기다려 주세요...</b>")
+        new_story, error_msg = await apply_maker_story_feedback_with_gemini(
+            feedback_text=feedback_text,
+            old_caption=old_caption,
+        )
+        if not new_story:
+            if error_msg and ("depleted" in error_msg or "429" in error_msg):
+                alert_msg = (
+                    "❌ <b>[AI 피드백 수정 실패: 크레딧 소진]</b>\n\n"
+                    "Google Gemini API의 사전 충전 크레딧(Prepayment credits)이 소진되었습니다 (429 Resource Exhausted).\n"
+                    "Google AI Studio(<a href='https://aistudio.google.com/'>aistudio.google.com</a>)에서 크레딧을 충전하시거나, 새 API 키를 발급해 설정해 주세요."
+                )
+            else:
+                err_detail = html.escape(error_msg) if error_msg else "알 수 없는 오류"
+                alert_msg = f"❌ AI 수정 중 오류가 발생했습니다: <code>{err_detail}</code>\n다시 시도해 주세요."
+            await send_telegram_message(alert_msg)
+            return
+
+        supabase.table("threads_feeds").update({
+            "content": new_story["caption"],
+        }).eq("id", feed_id).execute()
+
+        backend_url = get_backend_url()
+        confirm_url = _build_admin_url(backend_url, "/api/threads/approve", feed_id, sign_action("approve", feed_id))
+
+        await send_telegram_message("✨ <b>수정이 완료되었습니다. 아래 새로운 시안을 확인해 주세요.</b>")
+        await send_maker_story_preview(
+            caption=new_story["caption"],
+            episode_title=feed.get("title") or "메이커 스토리",
+            confirm_url=confirm_url,
+        )
+        return
+
     await send_telegram_message("⏳ <b>피드백을 반영하여 카드뉴스 텍스트를 수정하고 있습니다. 잠시만 기다려 주세요...</b>")
     
     books_result = supabase.table("childbook_items").select("*").in_("id", book_ids).execute()
@@ -491,10 +578,73 @@ async def execute_weekly_threads_generation(index: int, curation_tag: Optional[s
     print(f"✅ [스레드 발행 파이프라인] 1단계 텍스트 시안 텔레그램 전송 완료. Feed ID: {feed_id}")
     return feed_id
 
+
+async def execute_maker_story_generation(
+    episode_index: Optional[int] = None,
+    target_date: Optional[datetime.date] = None,
+) -> int:
+    """주 1회(수요일) 내 얘기(메이커 스토리) 텍스트 시안을 생성하고 텔레그램으로 최종 승인 미리보기를 전송합니다."""
+    tz_kst = datetime.timezone(datetime.timedelta(hours=9))
+    now_date = target_date or datetime.datetime.now(tz_kst).date()
+    today_str = now_date.strftime("%Y-%m-%d")
+
+    existing_dup = supabase.table("threads_feeds").select("id")\
+        .eq("curation_tag", MAKER_STORY_TAG)\
+        .gte("created_at", f"{today_str}T00:00:00+09:00")\
+        .limit(1).execute()
+    if existing_dup.data:
+        print(f"⚠️ [메이커 스토리] 이미 오늘 생성된 피드(ID: {existing_dup.data[0]['id']})가 존재하여 중복 생성을 건너뜁니다.")
+        return existing_dup.data[0]["id"]
+
+    episode = get_weekly_maker_story_episode(target_date=now_date, episode_index=episode_index)
+    print(f"✍️ [스레드 발행 파이프라인] 메이커 스토리 생성 시작: EP.{episode['id']} - {episode['title']}")
+
+    story_content = generate_ai_maker_story(episode=episode, target_date=now_date)
+    if story_content.get("is_fallback"):
+        await send_telegram_message(
+            "⚠️ <b>[알림]</b> Gemini API 크레딧 소진 또는 연결 오류로 인해 AI 대신 기본 템플릿으로 메이커 스토리 시안이 생성되었습니다.\n"
+            "Google AI Studio 크레딧 충전 또는 API 키 갱신이 필요합니다."
+        )
+
+    final_dup = supabase.table("threads_feeds").select("id")\
+        .eq("curation_tag", MAKER_STORY_TAG)\
+        .gte("created_at", f"{today_str}T00:00:00+09:00")\
+        .limit(1).execute()
+    if final_dup.data:
+        print(f"⚠️ [메이커 스토리] 병렬 생성 감지: 이미 생성된 피드(ID: {final_dup.data[0]['id']})를 재사용합니다.")
+        return final_dup.data[0]["id"]
+
+    db_result = supabase.table("threads_feeds").insert({
+        "title": story_content["title"],
+        "content": story_content["caption"],
+        "curation_tag": MAKER_STORY_TAG,
+        "book_ids": [],
+        "card_descriptions": [],
+        "image_urls": [],
+        "is_approved": False,
+    }).execute()
+
+    if not db_result.data:
+        raise RuntimeError("Supabase에 메이커 스토리 피드 데이터를 삽입하는 데 실패했습니다.")
+
+    feed_id = db_result.data[0]["id"]
+
+    backend_url = get_backend_url()
+    confirm_url = _build_admin_url(backend_url, "/api/threads/approve", feed_id, sign_action("approve", feed_id))
+
+    await send_maker_story_preview(
+        caption=story_content["caption"],
+        episode_title=story_content["title"],
+        confirm_url=confirm_url,
+    )
+    print(f"✅ [스레드 발행 파이프라인] 메이커 스토리 시안 텔레그램 전송 완료. Feed ID: {feed_id}")
+    return feed_id
+
+
 def validate_curation_tag(tag: Optional[str]):
     if not tag:
         return
-    SPECIAL_TAGS = ['winter-vacation', 'summer-vacation', 'research-council', 'caldecott', '겨울방학2026', '여름방학2026', '어린이도서연구회']
+    SPECIAL_TAGS = ['winter-vacation', 'summer-vacation', 'research-council', 'caldecott', '겨울방학2026', '여름방학2026', '어린이도서연구회', MAKER_STORY_TAG]
     valid_tags = {item["tag"] for item in ALL_TAXONOMY}
     valid_tags.update(SPECIAL_TAGS)
     clean_tag = tag.lstrip("#")
@@ -505,11 +655,13 @@ def validate_curation_tag(tag: Optional[str]):
 async def trigger_weekly_get(
     request: Request,
     x_admin_token: Optional[str] = Header(None, alias="X-Admin-Token"),
-    index: Optional[int] = Query(None, description="주간 큐레이션 인덱스 (0: 월, 1: 수, 2: 금)"),
-    curation_tag: Optional[str] = Query(None, description="커스텀 큐레이션 태그"),
-    curation_title: Optional[str] = Query(None, description="커스텀 큐레이션 타이틀")
+    index: Optional[int] = Query(None, description="주간 큐레이션 인덱스 (0: 월 큐레이션1, 1: 금 큐레이션2)"),
+    curation_tag: Optional[str] = Query(None, description="커스텀 큐레이션 태그 (또는 maker_story)"),
+    curation_title: Optional[str] = Query(None, description="커스텀 큐레이션 타이틀"),
+    post_type: Optional[str] = Query(None, description="포스트 유형 ('curation' | 'maker_story')"),
+    episode_index: Optional[int] = Query(None, description="메이커 스토리 에피소드 인덱스 (0부터 시작)"),
 ):
-    """수동으로 1단계 텍스트 시안 및 이미지 생성 요청을 텔레그램으로 보냅니다."""
+    """수동으로 1단계 텍스트 시안(큐레이션) 또는 메이커 스토리('내 얘기') 시안을 텔레그램으로 보냅니다."""
     # 1. 외부 스크랩 봇 감지 시 실행 우회 (Side Effect 방지)
     if is_scrap_bot(request):
         print("🤖 [Bot Filter] 스크랩 봇 요청 감지 (/api/threads/trigger-weekly) -> 실행 우회")
@@ -521,20 +673,28 @@ async def trigger_weekly_get(
     
     tz_kst = datetime.timezone(datetime.timedelta(hours=9))
     now_kst = datetime.datetime.now(tz_kst)
-    
-    target_idx = index
-    if target_idx is None:
-        weekday = now_kst.weekday()
-        if weekday == 0:
-            target_idx = 0
-        elif weekday == 2:
-            target_idx = 1
-        elif weekday == 4:
-            target_idx = 2
-        else:
-            target_idx = 0
-            
+    weekday = now_kst.weekday()
+
+    is_maker_requested = (
+        post_type == MAKER_STORY_TAG
+        or (curation_tag and curation_tag.lstrip("#") == MAKER_STORY_TAG)
+        or (post_type is None and index is None and curation_tag is None and weekday == 2)
+    )
+
     try:
+        if is_maker_requested:
+            feed_id = await execute_maker_story_generation(episode_index=episode_index)
+            return {"status": "success", "message": "메이커 스토리('내 얘기') 시안 발송 완료", "feed_id": feed_id}
+
+        target_idx = index
+        if target_idx is None:
+            if weekday == 0:
+                target_idx = 0
+            elif weekday == 4:
+                target_idx = 1
+            else:
+                target_idx = 0
+
         feed_id = await execute_weekly_threads_generation(
             index=target_idx,
             curation_tag=curation_tag,
@@ -549,24 +709,31 @@ async def trigger_weekly_post(
     req: WeeklyTriggerRequest,
     x_admin_token: Optional[str] = Header(None, alias="X-Admin-Token"),
 ):
-    """수동으로 1단계 텍스트 시안 및 이미지 생성 요청을 텔레그램으로 보냅니다. (POST 호출 대응)"""
+    """수동으로 1단계 텍스트 시안(큐레이션) 또는 메이커 스토리('내 얘기') 시안을 텔레그램으로 보냅니다. (POST 호출 대응)"""
     _require_admin_token(x_admin_token)
     tz_kst = datetime.timezone(datetime.timedelta(hours=9))
     now_kst = datetime.datetime.now(tz_kst)
-    
-    target_idx = req.index
-    if target_idx is None:
-        weekday = now_kst.weekday()
-        if weekday == 0:
-            target_idx = 0
-        elif weekday == 2:
-            target_idx = 1
-        elif weekday == 4:
-            target_idx = 2
-        else:
-            target_idx = 0
-            
+    weekday = now_kst.weekday()
+
+    is_maker_requested = (
+        req.post_type == MAKER_STORY_TAG
+        or (req.post_type is None and req.index is None and weekday == 2)
+    )
+
     try:
+        if is_maker_requested:
+            feed_id = await execute_maker_story_generation(episode_index=req.episode_index)
+            return {"status": "success", "message": "메이커 스토리('내 얘기') 시안 발송 완료", "feed_id": feed_id}
+
+        target_idx = req.index
+        if target_idx is None:
+            if weekday == 0:
+                target_idx = 0
+            elif weekday == 4:
+                target_idx = 1
+            else:
+                target_idx = 0
+
         feed_id = await execute_weekly_threads_generation(index=target_idx)
         return {"status": "success", "message": "1단계 텍스트 시안 발송 완료", "feed_id": feed_id}
     except Exception as e:
@@ -579,7 +746,7 @@ class ApproveSubmitRequest(BaseModel):
 async def publish_approved_feed(feed_id: int):
     """최종 승인된 피드를 즉시 Threads 채널에 발행합니다. (늦은 승인 대응)"""
     tz_kst = datetime.timezone(datetime.timedelta(hours=9))
-    from services.threads_publisher import publish_carousel_to_threads, publish_reply_to_threads
+    from services.threads_publisher import publish_carousel_to_threads, publish_text_to_threads, publish_reply_to_threads
     
     feed_result = supabase.table("threads_feeds").select("*").eq("id", feed_id).execute()
     if not feed_result.data:
@@ -588,9 +755,10 @@ async def publish_approved_feed(feed_id: int):
 
     feed = feed_result.data[0]
     caption = feed["content"]
-    image_urls = feed["image_urls"]
+    image_urls = feed.get("image_urls") or []
+    is_maker_story = is_maker_story_feed(feed)
     
-    if not image_urls:
+    if not is_maker_story and not image_urls:
         print(f"❌ [즉시 배포] 피드 {feed_id}에 이미지 URL이 없습니다.")
         return
         
@@ -605,15 +773,9 @@ async def publish_approved_feed(feed_id: int):
         return
         
     # 첫 댓글 책자리 전환 링크 구성 및 스모크 테스트
-    curation_tag = feed.get("curation_tag") or "추천"
-    tag_clean = curation_tag.lstrip("#")
-    slug = get_slug_by_tag(tag_clean)
-    reply_text = (
-        f"도서관 갈 때 까먹지 않게 [내 책장]에 담아두고, 우리 동네 도서관 실시간 대출 가능 여부랑 청구기호까지 1초 만에 확인해 봐! 👇\n\n"
-        f"🔗 https://checkjari.com/c/{slug}"
-    )
+    reply_text, share_url = _build_reply_text_and_share_url(feed)
 
-    print(f"📣 [즉시 배포] 피드 {feed_id} 즉시 발행 개시")
+    print(f"📣 [즉시 배포] 피드 {feed_id} 즉시 발행 개시 (유형: {'메이커 스토리' if is_maker_story else '큐레이션'})")
     await send_telegram_message(f"📢 <b>[즉시 배포]</b> 늦은 승인이 감지되었습니다. 피드 ID: {feed_id}의 Threads 최종 배포를 즉시 시작합니다...")
     
     try:
@@ -631,7 +793,10 @@ async def publish_approved_feed(feed_id: int):
         return
 
     try:
-        post_id = await publish_carousel_to_threads(text=caption, image_urls=image_urls)
+        if is_maker_story:
+            post_id = await publish_text_to_threads(text=caption)
+        else:
+            post_id = await publish_carousel_to_threads(text=caption, image_urls=image_urls)
     except Exception as publish_err:
         try:
             supabase.table("threads_feeds").update({
@@ -653,7 +818,7 @@ async def publish_approved_feed(feed_id: int):
     await send_telegram_message(f"🎉 <b>[즉시 배포 완료]</b> Threads에 최종 배포 성공. 포스트 ID: <code>{post_id}</code>")
     await send_telegram_message(
         f"📌 <b>스레드 공유 링크</b>\n\n"
-        f"https://checkjari.com/collections/curation/{slug}"
+        f"{share_url}"
     )
 
 async def process_card_generation_and_preview(feed_id: int):
@@ -687,7 +852,8 @@ async def process_card_generation_and_preview(feed_id: int):
                 publisher=b.get("publisher", "출판사"),
                 cover_url=b.get("image_url", ""),
                 description=desc,
-                curation_title=curation_title
+                curation_title=curation_title,
+                age=b.get("age") or ""
             )
 
             file_name = f"threads_feeds/{feed_id}/{uuid.uuid4()}.png"
@@ -957,7 +1123,19 @@ async def send_unapproved_threads_reminder(today_date: datetime.date) -> bool:
         p_title = html.escape(p_feed.get("title") or p_feed.get("curation_tag") or "주간 큐레이션")
         p_imgs = p_feed.get("image_urls") or []
 
-        if p_imgs:
+        if is_maker_story_feed(p_feed):
+            confirm_url = _build_admin_url(backend_url, "/api/threads/approve", p_id, sign_action("approve", p_id))
+            reminder_msg = (
+                f"⏰ <b>[스레드 승인 리마인더]</b>\n\n"
+                f"오후 6시 기준 오늘 내 얘기(<b>{p_title}</b>, #{p_id})의 <b>최종 발행 승인</b>이 아직 완료되지 않았습니다.\n"
+                f"텍스트 전용 스레드이므로 밤 9시 30분 자동 발행을 원하시면 아래 버튼을 눌러 바로 승인해 주세요!"
+            )
+            await send_telegram_message(
+                reminder_msg,
+                button_text="✅ 발행 승인 완료하기",
+                button_url=confirm_url,
+            )
+        elif p_imgs:
             confirm_url = _build_admin_url(backend_url, "/api/threads/approve", p_id, sign_action("approve", p_id))
             reminder_msg = (
                 f"⏰ <b>[스레드 승인 리마인더]</b>\n\n"
@@ -1052,9 +1230,24 @@ async def _retry_on_transient_network_error(
 
 
 async def run_scheduled_stage1_generation(today_date: datetime.date, weekday: int):
-    """오후 1시 스케줄러의 1단계 시안 생성 로직 (중복 체크 포함)."""
+    """오후 1시 스케줄러의 1단계 시안 생성 로직 (중복 체크 포함).
+    주 3회 발행 구성:
+      - 월요일(0): 주간 큐레이션 1 (index=0)
+      - 수요일(2): 내 얘기 / 메이커 스토리 (텍스트 전용)
+      - 금요일(4): 주간 큐레이션 2 (index=1)
+    """
     today_str = today_date.strftime("%Y-%m-%d")
-    target_idx = 0 if weekday == 0 else (1 if weekday == 2 else 2)
+
+    if weekday == 2:
+        dup = supabase.table("threads_feeds").select("id")\
+            .eq("curation_tag", MAKER_STORY_TAG)\
+            .gte("created_at", f"{today_str}T00:00:00+09:00")\
+            .limit(1).execute()
+        if not dup.data:
+            return await execute_maker_story_generation(target_date=today_date)
+        return dup.data[0]["id"]
+
+    target_idx = 0 if weekday == 0 else 1
     curations = get_weekly_curations(today_date)
     c_tag = curations[target_idx]["tag"].lstrip("#") if target_idx < len(curations) else ""
 
@@ -1132,9 +1325,10 @@ async def weekly_threads_scheduler():
                             feed = approved_result.data[0]
                             feed_id = feed["id"]
                             caption = feed["content"]
-                            image_urls = feed["image_urls"]
+                            image_urls = feed.get("image_urls") or []
+                            is_maker_story = is_maker_story_feed(feed)
 
-                            if image_urls:
+                            if is_maker_story or image_urls:
                                 # 원자적 선점(Atomic Claim): published_at을 먼저 설정하여 다른 프로세스의 중복 발행을 차단
                                 # published_at IS NULL인 경우에만 업데이트가 성공하므로, 이미 선점된 경우 data가 비어 반환됨
                                 now_str = datetime.datetime.now(tz_kst).isoformat()
@@ -1146,16 +1340,11 @@ async def weekly_threads_scheduler():
                                     print(f"⚠️ [스케줄러] 피드({feed_id})가 이미 다른 프로세스에 의해 선점됨 → 중복 발행 차단")
                                     continue
 
-                                curation_tag = feed.get("curation_tag") or "추천"
-                                tag_clean = curation_tag.lstrip("#")
-                                slug = get_slug_by_tag(tag_clean)
-                                reply_text = (
-                                    f"도서관 갈 때 까먹지 않게 [내 책장]에 담아두고, 우리 동네 도서관 실시간 대출 가능 여부랑 청구기호까지 1초 만에 확인해 봐! 👇\n\n"
-                                    f"🔗 https://checkjari.com/c/{slug}"
-                                )
+                                reply_text, share_url = _build_reply_text_and_share_url(feed)
+                                feed_label = "내 얘기(메이커 스토리)" if is_maker_story else "카드뉴스"
 
-                                print(f"📣 [스케줄러] 최종 승인된 피드({feed_id}) 배포 진행")
-                                await send_telegram_message("📢 <b>[스케줄러] 최종 승인된 카드뉴스의 Threads 최종 배포를 진행합니다...</b>")
+                                print(f"📣 [스케줄러] 최종 승인된 피드({feed_id}, {feed_label}) 배포 진행")
+                                await send_telegram_message(f"📢 <b>[스케줄러] 최종 승인된 {feed_label}의 Threads 최종 배포를 진행합니다...</b>")
                                 
                                 try:
                                     from services.threads_publisher import smoke_test_short_url
@@ -1172,7 +1361,10 @@ async def weekly_threads_scheduler():
                                     continue
 
                                 try:
-                                    post_id = await publish_carousel_to_threads(text=caption, image_urls=image_urls)
+                                    if is_maker_story:
+                                        post_id = await publish_text_to_threads(text=caption)
+                                    else:
+                                        post_id = await publish_carousel_to_threads(text=caption, image_urls=image_urls)
                                 except Exception as publish_err:
                                     # 발행 실패 시 선점 롤백: published_at을 되돌려 피드 유실을 막고 수동 재발행(/republish)이 가능하도록 복구
                                     try:
@@ -1191,7 +1383,7 @@ async def weekly_threads_scheduler():
                                 # 첫 댓글 자동 등록 (책자리 실시간 대출 & 더보기 전환)
                                 try:
                                     await publish_reply_to_threads(parent_post_id=post_id, reply_text=reply_text)
-                                    print(f"✅ [스케줄러] 첫 댓글 등록 성공 (태그: {curation_tag} -> 슬러그: {slug})")
+                                    print(f"✅ [스케줄러] 첫 댓글 등록 성공 (피드: {feed_id}, {feed_label})")
                                 except Exception as reply_err:
                                     print(f"❌ [스케줄러] 첫 댓글 등록 실패: {reply_err}")
                                     await send_telegram_message(f"⚠️ [스케줄러 경고] 피드({feed_id}) 발행에는 성공했으나, 첫 댓글 등록 중 오류 발생: {reply_err}")
@@ -1199,7 +1391,7 @@ async def weekly_threads_scheduler():
                                 await send_telegram_message(f"🎉 <b>[실시간 배포 완료]</b> Threads에 최종 배포되었습니다. 포스트 ID: <code>{post_id}</code>")
                                 await send_telegram_message(
                                     f"📌 <b>스레드 공유 링크</b>\n\n"
-                                    f"https://checkjari.com/collections/curation/{slug}"
+                                    f"{share_url}"
                                 )
                             else:
                                 print(f"⚠️ [스케줄러] 피드({feed_id})가 승인되었으나 이미지 URL이 존재하지 않아 배포를 생략합니다.")
@@ -1217,7 +1409,13 @@ async def weekly_threads_scheduler():
                                 p_feed = pending_check.data[0]
                                 p_id = p_feed["id"]
                                 p_imgs = len(p_feed.get("image_urls") or [])
-                                if p_imgs > 0:
+                                if is_maker_story_feed(p_feed):
+                                    guide_msg = (
+                                        f"ℹ️ <b>[스케줄러 알림: 최종 승인 누락]</b>\n\n"
+                                        f"피드 #{p_id}(내 얘기 / 메이커 스토리)의 <b>[발행 승인 완료하기]</b>가 아직 확정되지 않아 정규 발행이 생략되었습니다.\n\n"
+                                        f"지금이라도 텔레그램의 <b>[발행 승인 완료하기]</b> 버튼을 누르시면 즉시 Threads로 발행됩니다."
+                                    )
+                                elif p_imgs > 0:
                                     guide_msg = (
                                         f"ℹ️ <b>[스케줄러 알림: 최종 승인 누락]</b>\n\n"
                                         f"피드 #{p_id}({p_feed.get('curation_tag')})의 카드뉴스 이미지({p_imgs}장)는 정상 생성되었으나, "
@@ -1342,15 +1540,12 @@ async def republish_feed(
         raise HTTPException(status_code=400, detail=f"피드 ID {feed_id}는 아직 승인되지 않은 피드입니다.")
 
     image_urls = feed.get("image_urls") or []
-    if not image_urls:
+    is_maker_story = is_maker_story_feed(feed)
+    if not is_maker_story and not image_urls:
         raise HTTPException(status_code=400, detail=f"피드 ID {feed_id}에 이미지 URL이 없습니다.")
 
     caption = feed.get("content", "")
-
-    curation_tag = feed.get("curation_tag") or "추천"
-    tag_clean = curation_tag.lstrip("#")
-    slug = get_slug_by_tag(tag_clean)
-    reply_text = f"🔗 https://checkjari.com/c/{slug}"
+    reply_text, share_url = _build_reply_text_and_share_url(feed)
 
     try:
         await send_telegram_message(f"🔄 <b>[수동 재발행]</b> 피드 ID {feed_id} 재발행을 시작합니다...")
@@ -1365,7 +1560,10 @@ async def republish_feed(
         raise HTTPException(status_code=500, detail=f"스모크 테스트 실패: {smoke_err}")
 
     try:
-        post_id = await publish_carousel_to_threads(text=caption, image_urls=image_urls)
+        if is_maker_story:
+            post_id = await publish_text_to_threads(text=caption)
+        else:
+            post_id = await publish_carousel_to_threads(text=caption, image_urls=image_urls)
         
         # [마케팅 전략 변경] 첫 댓글 자동 연동 생략 ('스하리' 유도로 전환)
         # try:
@@ -1382,7 +1580,7 @@ async def republish_feed(
         await send_telegram_message(f"🎉 <b>[수동 재발행 완료]</b> 피드 ID {feed_id} 발행 성공. 포스트 ID: <code>{post_id}</code>")
         await send_telegram_message(
             f"📌 <b>스레드 공유 시 아래 링크를 사용하세요</b>\n\n"
-            f"https://checkjari.com/collections/curation/{slug}"
+            f"{share_url}"
         )
         return {"status": "success", "feed_id": feed_id, "post_id": post_id}
 
