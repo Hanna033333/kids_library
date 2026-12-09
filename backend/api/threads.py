@@ -51,9 +51,15 @@ def _build_reply_text_and_share_url(feed: dict) -> tuple[str, str]:
     card_descriptions = feed.get("card_descriptions")
     if isinstance(card_descriptions, list):
         for item in card_descriptions:
-            if isinstance(item, dict) and item.get("custom_reply_text"):
-                custom_reply = str(item["custom_reply_text"])
-                custom_share = str(item.get("custom_share_url") or "https://checkjari.com")
+            parsed = item
+            if isinstance(item, str) and item.strip().startswith("{"):
+                try:
+                    parsed = json.loads(item)
+                except Exception:
+                    parsed = None
+            if isinstance(parsed, dict) and parsed.get("custom_reply_text"):
+                custom_reply = str(parsed["custom_reply_text"])
+                custom_share = str(parsed.get("custom_share_url") or "https://checkjari.com")
                 return custom_reply, custom_share
 
     if is_maker_story_feed(feed):
