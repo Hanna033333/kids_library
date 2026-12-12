@@ -1,6 +1,21 @@
 """책 검색 서비스"""
+import re
 from core.database import supabase
 from typing import Optional
+
+_PG_REGEX_SPECIAL = re.compile(r'([\\.\^\$\*\+\?\(\)\[\]\{\}\|])')
+_MAX_REGEX_TOKEN_LEN = 50
+
+
+def _build_space_insensitive_regex(token: str) -> str:
+    """한국어 띄어쓰기 불일치를 흡수하기 위해 각 글자 사이에 \\s* 를 삽입한 PostgreSQL 정규식 패턴 생성"""
+    escaped_chars = [_PG_REGEX_SPECIAL.sub(r'\\\1', ch) for ch in token]
+    return r'\s*'.join(escaped_chars)
+
+
+def _escape_postgrest_quoted(value: str) -> str:
+    """PostgREST 큰따옴표("...") 필터 값 내부의 백슬래시와 큰따옴표 이스케이프"""
+    return value.replace('\\', '\\\\').replace('"', '\\"')
 
 AGE_VALUES = {
     "0-3": ["0-3", "0~3세", "0-2세", "3세부터"],
@@ -77,21 +92,31 @@ def search_books_service(
             safe_tag = tag.replace('\\', '\\\\').replace('"', '\\"').replace(',', '\\,')
             query = query.ilike('curation_tag', f'%{safe_tag}%')
     
-    # 검색어 필터링 (제목 또는 저자에 검색어 포함)
-    # 한국어 띄어쓰기 불일치 대응: 토큰별 AND 검색
-    # 예) "수다쟁이 숲" → "수다쟁이" 포함 AND "숲" 포함 → "수다쟁이숲에 놀러와!" 히트
-    # PostgREST ParserError 방지를 위해 검색어 q 내의 백슬래시(\), 쉼표(,) 및 큰따옴표(") 이스케이프 및 인용 처리 적용
+    # 검색어 필터링 (제목, 저자, 출판사, 큐레이션 태그에 검색어 포함)
+    # 한국어 띄어쓰기 불일치 양방향 대응:
+    # 1) 토큰별 AND 검색: "수다쟁이 숲" → "수다쟁이" AND "숲" → "수다쟁이숲에 놀러와!" 히트
+    # 2) 글자 사이 공백 허용 정규식(imatch): "달샤베트" → "달\s*샤\s*베\s*트" → "달 샤베트" 히트
+    # PostgREST ParserError 및 정규식 에러 방지를 위해 메타문자/따옴표 이스케이프 적용
     if q:
         q = q.strip()
         tokens = [t for t in q.split() if t]
         for token in tokens:
-            safe_token = token.replace('\\', '\\\\').replace('"', '\\"').replace(',', '\\,')
-            query = query.or_(
-                f'title.ilike."%{safe_token}%",'
-                f'author.ilike."%{safe_token}%",'
-                f'publisher.ilike."%{safe_token}%",'
-                f'curation_tag.ilike."%{safe_token}%"'
-            )
+            if len(token) <= _MAX_REGEX_TOKEN_LEN:
+                regex_pattern = _escape_postgrest_quoted(_build_space_insensitive_regex(token))
+                query = query.or_(
+                    f'title.imatch."{regex_pattern}",'
+                    f'author.imatch."{regex_pattern}",'
+                    f'publisher.imatch."{regex_pattern}",'
+                    f'curation_tag.imatch."{regex_pattern}"'
+                )
+            else:
+                safe_token = token.replace('\\', '\\\\').replace('"', '\\"').replace(',', '\\,')
+                query = query.or_(
+                    f'title.ilike."%{safe_token}%",'
+                    f'author.ilike."%{safe_token}%",'
+                    f'publisher.ilike."%{safe_token}%",'
+                    f'curation_tag.ilike."%{safe_token}%"'
+                )
     
     # 프론트 AGE_MAP과 동일한 레거시 값까지 한 곳에서 처리합니다.
     if age:
