@@ -34,6 +34,23 @@ def test_search_books_escape():
     data = response.json()
     assert "data" in data
 
+
+def test_search_books_space_insensitive():
+    """띄어쓰기를 생략한 검색어('달샤베트')로 공백이 포함된 제목('달 샤베트')을 찾을 수 있는지 검증"""
+    response = client.get("/api/books/search?q=달샤베트&limit=5")
+    assert response.status_code == 200
+    data = response.json()
+    titles = [item["title"] for item in data["data"]]
+    assert any("달 샤베트" in title for title in titles)
+
+
+def test_search_books_regex_special_chars():
+    """정규식 메타문자(+, (), [], ., \\)가 포함된 검색어에서도 500 에러 없이 정상 동작하는지 검증"""
+    for query in ["1+1", "달(샤베트)", "[추천]", "a.b", r"a\b"]:
+        response = client.get("/api/books/search", params={"q": query, "limit": 1})
+        assert response.status_code == 200
+        assert "data" in response.json()
+
 def test_validation_error_does_not_echo_input():
     """422 응답이 사용자가 보낸 원본 값을 다시 노출하지 않는지 검증"""
     secret_input = "private-book-id"
