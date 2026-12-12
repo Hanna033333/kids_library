@@ -251,8 +251,18 @@ async def fetch_loan_status_single(
                     "updated_at": datetime.now().isoformat()
                 }
             
+            # 정보나루 에러 응답(outOflimit 등) 감지: 미소장으로 오판/24시간 캐싱하지 않도록 방어
+            response_body = data.get("response", {})
+            if response_body.get("errCode") or response_body.get("error"):
+                logger.warning(f"Data4Library bookExist error ({lib_code}, {isbn}): {response_body}")
+                return {
+                    "available": None,
+                    "status": "확인중",
+                    "updated_at": datetime.now().isoformat()
+                }
+
             # 응답 파싱
-            result_data = data.get("response", {}).get("result", {})
+            result_data = response_body.get("result", {})
             has_book = result_data.get("hasBook", "N")
             loan_available = result_data.get("loanAvailable", "N")
             
