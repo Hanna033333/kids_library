@@ -40,10 +40,9 @@ export default function AgeCollectionClient({ age, initialPage }: AgeCollectionC
                 search_term: trimmed,
                 keyword: trimmed,
                 age: selectedAge,
-                page_path: `/collections/age/${age}?q=${encodeURIComponent(trimmed)}`,
             })
         }
-    }, [selectedAge, age])
+    }, [selectedAge])
 
     // 탭 클릭 시 URL 이동 → 뒤로가기 UX 정상화 + GA 추적 정확도 향상
     const handleAgeChange = (newAge: string) => {

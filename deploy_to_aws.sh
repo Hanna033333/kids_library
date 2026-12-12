@@ -45,6 +45,7 @@ SSH="ssh -i $SSH_KEY_PATH -o StrictHostKeyChecking=no ubuntu@$SERVER_IP"
 CRITICAL_FILES=(
     "~/kids_library/backend/core/weekly_schedule.json"
     "~/kids_library/backend/core/taxonomy.py"
+    "~/kids_library/backend/data/libraries.json"
     "~/kids_library/backend/main.py"
 )
 

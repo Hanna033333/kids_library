@@ -55,9 +55,9 @@ export default function BookItem({ book, loanStatus, showLibraryInfo = false, pr
   const gradeTag = rawCurationTags.find((t) => isGradeTag(t));
   const displayBadge = gradeTag ? formatCurationTag(gradeTag) : getAgeDisplayLabel(book.age);
 
-  // Normalize loan status (전국 도서관 On-Demand 실시간 결과 우선 반영, 비로그인 전면 개방)
+  // Normalize loan status (전국 도서관 On-Demand 실시간 결과 반영, 로그인 유저 전용)
   const normalizedStatus = (() => {
-    if (!showLibraryInfo || !selectedLibrary) return null;
+    if (!showLibraryInfo || !user || !selectedLibrary) return null;
 
     if (loanStatus) {
       const status = loanStatus.status;
@@ -81,7 +81,7 @@ export default function BookItem({ book, loanStatus, showLibraryInfo = false, pr
     : nonGradeTags.slice(0, 2);
 
   const showLoanBadge = Boolean(
-    showLibraryInfo && selectedLibrary && normalizedStatus && normalizedStatus.status !== "확인중"
+    showLibraryInfo && user && selectedLibrary && normalizedStatus && normalizedStatus.status !== "확인중"
   );
 
   return (

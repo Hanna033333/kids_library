@@ -33,7 +33,6 @@ export default function ResearchCouncilClient() {
                 search_term: trimmed,
                 keyword: trimmed,
                 curation: '어린이도서연구회',
-                page_path: `/collections/research-council?q=${encodeURIComponent(trimmed)}`,
             })
         }
     }, [])

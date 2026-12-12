@@ -39,6 +39,24 @@ from services.ai_content import (
 )
 
 MAKER_STORY_TAG = "maker_story"
+AUTHORITY_CURATION_TAGS = {
+    "caldecott",
+    "교과서수록",
+    "textbook",
+    "어린이도서연구회",
+    "research-council",
+}
+SPECIAL_ILIKE_TAGS = {
+    "winter-vacation",
+    "summer-vacation",
+    "research-council",
+    "caldecott",
+    "겨울방학2026",
+    "여름방학2026",
+    "어린이도서연구회",
+    "교과서수록",
+    "textbook",
+}
 
 
 def is_maker_story_feed(feed: dict) -> bool:
@@ -46,8 +64,50 @@ def is_maker_story_feed(feed: dict) -> bool:
     return (feed.get("curation_tag") or "").lstrip("#") == MAKER_STORY_TAG
 
 
+def _count_curation_books(tag: str) -> int:
+    """해당 큐레이션 태그의 실제 노출 가능한 도서 총 권수를 조회합니다. 실패 시 0을 반환합니다."""
+    tag_clean = (tag or "").lstrip("#").strip()
+    if not tag_clean:
+        return 0
+    try:
+        query = supabase.table("childbook_items").select("id", count="exact")
+        query = query.or_("is_hidden.is.null,is_hidden.eq.false")
+        query = query.not_.is_("pangyo_callno", "null").neq("pangyo_callno", "없음")
+        query = query.not_.is_("image_url", "null").neq("image_url", "")
+
+        if tag_clean in SPECIAL_ILIKE_TAGS:
+            query = query.ilike("curation_tag", f"%{tag_clean}%")
+        else:
+            or_filter = (
+                f'curation_tag.eq."{tag_clean}",'
+                f'curation_tag.like."{tag_clean},%",'
+                f'curation_tag.eq."#{tag_clean}",'
+                f'curation_tag.like."#{tag_clean},%"'
+            )
+            query = query.or_(or_filter)
+
+        res = query.limit(1).execute()
+        if isinstance(getattr(res, "count", None), int):
+            return res.count
+        return len(res.data) if isinstance(res.data, list) else 0
+    except Exception as e:
+        print(f"⚠️ [첫 댓글] '{tag_clean}' 도서 수 조회 실패 (폴백 문구 사용): {e}")
+        return 0
+
+
+def _resolve_curation_display_title(feed: dict, tag_clean: str) -> str:
+    """첫 댓글에 노출할 깔끔한 큐레이션 테마명을 결정합니다."""
+    raw_title = (feed.get("title") or "").strip()
+    if raw_title:
+        return raw_title
+    for item in ALL_TAXONOMY:
+        if item["tag"] == tag_clean or item["slug"] == tag_clean:
+            return item["title"]
+    return tag_clean
+
+
 def _build_reply_text_and_share_url(feed: dict) -> tuple[str, str]:
-    """피드 유형(커스텀 댓글 / 메이커 스토리 / 큐레이션)에 맞는 첫 댓글 문구와 공유 URL을 반환합니다."""
+    """피드 유형(커스텀 댓글 / 메이커 스토리 / 권위·일반 큐레이션)에 맞는 첫 댓글 문구와 공유 URL을 반환합니다."""
     card_descriptions = feed.get("card_descriptions")
     if isinstance(card_descriptions, list):
         for item in card_descriptions:
@@ -72,10 +132,23 @@ def _build_reply_text_and_share_url(feed: dict) -> tuple[str, str]:
     curation_tag = feed.get("curation_tag") or "추천"
     tag_clean = curation_tag.lstrip("#")
     slug = get_slug_by_tag(tag_clean)
-    reply_text = (
-        f"도서관 갈 때 까먹지 않게 [내 책장]에 담아두고, 우리 동네 도서관 실시간 대출 가능 여부랑 청구기호까지 1초 만에 확인해 봐! 👇\n\n"
-        f"🔗 https://checkjari.com/c/{slug}"
-    )
+    display_title = _resolve_curation_display_title(feed, tag_clean)
+    total_count = _count_curation_books(tag_clean)
+
+    if tag_clean in AUTHORITY_CURATION_TAGS or slug in AUTHORITY_CURATION_TAGS:
+        count_phrase = f"전체 {total_count}권 목록" if total_count > 5 else "전체 목록"
+        reply_text = (
+            f"방금 본 5권 말고, {display_title} {count_phrase}이랑 청구기호 싹 정리해 둔 링크야!\n"
+            f"자주 가는 도서관 설정해 두면 지금 빌릴 수 있는지도 바로 떠 👇\n\n"
+            f"🔗 https://checkjari.com/c/{slug}"
+        )
+    else:
+        count_phrase = f"총 {total_count}권 싹 묶어뒀어!" if total_count > 5 else "추천 도서 더 묶어뒀어!"
+        reply_text = (
+            f"카드 5권 말고도 {display_title} {count_phrase}\n"
+            f"우리 동네 도서관 선택하면 청구기호랑 실시간 대출 가능 여부까지 1초 만에 확인 가능 👇\n\n"
+            f"🔗 https://checkjari.com/c/{slug}"
+        )
     return reply_text, f"https://checkjari.com/collections/curation/{slug}"
 
 router = APIRouter(prefix="/api/threads", tags=["threads"])

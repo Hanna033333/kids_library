@@ -1,7 +1,8 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useLibrary, LibraryName } from '@/context/LibraryContext'
+import { useAuth } from '@/context/AuthContext'
 import { fetchLibraries } from '@/lib/api'
 import type { NationalLibrary } from '@/lib/types'
 import { ChevronDown, MapPin, Check, X, Navigation } from 'lucide-react'
@@ -15,6 +16,7 @@ export default function LibrarySelector({
     displayLibrary,
     onTriggerClick,
     onClose,
+    source = 'unknown',
 }: {
     whiteMode?: boolean
     autoOpen?: boolean
@@ -22,8 +24,10 @@ export default function LibrarySelector({
     displayLibrary?: LibraryName | null
     onTriggerClick?: () => void
     onClose?: () => void
+    source?: string
 }) {
     const { selectedLibrary, setSelectedLibrary } = useLibrary()
+    const { user } = useAuth()
     const activeLibrary = displayLibrary !== undefined ? displayLibrary : selectedLibrary
     const [isOpen, setIsOpen] = useState(autoOpen)
     const [isAnimating, setIsAnimating] = useState(false)
@@ -38,26 +42,50 @@ export default function LibrarySelector({
     const [totalCount, setTotalCount] = useState<number>(0)
     const [isLoading, setIsLoading] = useState(false)
 
+    // 바텀시트 이탈 퍼널 트래킹용 refs
+    const wasOpenRef = useRef(false)
+    const openedAtRef = useRef<number>(0)
+    const hadSearchedRef = useRef(false)
+    const lastQueryRef = useRef('')
+    const lastTrackedSearchRef = useRef('')
+    const hadTriedNearbyRef = useRef(false)
+    const trackedNearbyCoordsRef = useRef<string | null>(null)
+
     useEffect(() => {
         if (autoOpen) {
             setIsOpen(true)
         }
     }, [autoOpen])
 
-    // 바텀 시트 열기/닫기 애니메이션 처리
+    // 바텀 시트 열기/닫기 애니메이션 처리 및 오픈 트래킹
     useEffect(() => {
         if (isOpen) {
+            if (!wasOpenRef.current) {
+                wasOpenRef.current = true
+                openedAtRef.current = Date.now()
+                hadSearchedRef.current = false
+                lastQueryRef.current = ''
+                lastTrackedSearchRef.current = ''
+                hadTriedNearbyRef.current = false
+                trackedNearbyCoordsRef.current = null
+                sendGAEvent('library_sheet_open', {
+                    source,
+                    has_existing_library: Boolean(activeLibrary),
+                    is_logged_in: Boolean(user),
+                })
+            }
             setIsAnimating(true)
             document.body.style.overflow = 'hidden'
             return () => {
                 document.body.style.overflow = ''
             }
         } else {
+            wasOpenRef.current = false
             const timer = setTimeout(() => setIsAnimating(false), 300)
             document.body.style.overflow = ''
             return () => clearTimeout(timer)
         }
-    }, [isOpen])
+    }, [isOpen, source, activeLibrary, user])
 
     // 검색어 디바운스 (250ms)
     useEffect(() => {
@@ -82,8 +110,38 @@ export default function LibrarySelector({
                     limit: coords ? 20 : 40,
                 })
                 if (!cancelled) {
-                    setLibraries(res.libraries || [])
-                    setTotalCount(res.total || 0)
+                    const list = res.libraries || []
+                    const total = res.total || 0
+                    setLibraries(list)
+                    setTotalCount(total)
+
+                    // 검색어 조회 완료 트래킹
+                    if (debouncedQuery && lastTrackedSearchRef.current !== debouncedQuery) {
+                        lastTrackedSearchRef.current = debouncedQuery
+                        hadSearchedRef.current = true
+                        lastQueryRef.current = debouncedQuery
+                        sendGAEvent('library_sheet_search', {
+                            source,
+                            query: debouncedQuery,
+                            result_count: total,
+                            has_results: total > 0,
+                            is_logged_in: Boolean(user),
+                        })
+                    }
+
+                    // 내 주변 도서관 조회 완료 트래킹
+                    if (coords) {
+                        const coordKey = `${coords.lat.toFixed(4)},${coords.lng.toFixed(4)}`
+                        if (trackedNearbyCoordsRef.current !== coordKey) {
+                            trackedNearbyCoordsRef.current = coordKey
+                            sendGAEvent('library_nearby_result', {
+                                source,
+                                status: 'success',
+                                result_count: list.length,
+                                is_logged_in: Boolean(user),
+                            })
+                        }
+                    }
                 }
             } catch (err) {
                 console.error('전국 도서관 검색 실패:', err)
@@ -102,27 +160,60 @@ export default function LibrarySelector({
         return () => {
             cancelled = true
         }
-    }, [isOpen, debouncedQuery, coords])
+    }, [isOpen, debouncedQuery, coords, source, user])
 
-    const handleClose = () => {
+    const handleClose = (reason: 'overlay' | 'close_button' | 'selected' = 'close_button') => {
+        if (reason !== 'selected' && isOpen) {
+            const durationSec = openedAtRef.current
+                ? Math.round((Date.now() - openedAtRef.current) / 1000)
+                : 0
+            sendGAEvent('library_sheet_close', {
+                source,
+                close_reason: reason,
+                is_logged_in: Boolean(user),
+                had_searched: hadSearchedRef.current,
+                last_query: lastQueryRef.current || undefined,
+                had_tried_nearby: hadTriedNearbyRef.current,
+                nearby_error: Boolean(locationError),
+                duration_sec: durationSec,
+            })
+        }
         setIsOpen(false)
         onClose?.()
     }
 
     const handleSelect = (lib: NationalLibrary) => {
+        const durationSec = openedAtRef.current
+            ? Math.round((Date.now() - openedAtRef.current) / 1000)
+            : 0
+        const method = coords ? 'nearby' : debouncedQuery ? 'search' : 'default_list'
         setSelectedLibrary(lib.name, lib.code)
         sendGAEvent('select_library', {
             library: lib.name,
             lib_code: lib.code,
             is_national: !lib.has_callno_db,
+            source,
+            method,
+            is_logged_in: Boolean(user),
+            duration_sec: durationSec,
         })
-        handleClose()
+        handleClose('selected')
     }
 
     const handleLocateNearby = useCallback(() => {
         setLocationError(null)
+        hadTriedNearbyRef.current = true
+        sendGAEvent('click_nearby_libraries', {
+            source,
+            is_logged_in: Boolean(user),
+        })
         if (typeof window === 'undefined' || !navigator.geolocation) {
             setLocationError('이 기기에서는 위치 기능을 지원하지 않습니다. 도서관 이름을 검색해주세요.')
+            sendGAEvent('library_nearby_result', {
+                source,
+                status: 'unsupported',
+                is_logged_in: Boolean(user),
+            })
             return
         }
         setIsLocating(true)
@@ -134,19 +225,29 @@ export default function LibrarySelector({
                 })
                 setQuery('')
                 setIsLocating(false)
-                sendGAEvent('click_nearby_libraries', {})
             },
             (err) => {
                 if (err.code === err.PERMISSION_DENIED) {
                     setLocationError('위치 권한을 허용하면 가까운 도서관을 바로 찾을 수 있어요.')
+                    sendGAEvent('library_nearby_result', {
+                        source,
+                        status: 'permission_denied',
+                        is_logged_in: Boolean(user),
+                    })
                 } else {
                     setLocationError('현재 위치를 확인하지 못했어요. 잠시 후 다시 시도하거나 도서관 이름을 검색해주세요.')
+                    sendGAEvent('library_nearby_result', {
+                        source,
+                        status: 'error',
+                        error_code: err.code,
+                        is_logged_in: Boolean(user),
+                    })
                 }
                 setIsLocating(false)
             },
             { enableHighAccuracy: false, timeout: 8000 }
         )
-    }, [])
+    }, [source, user])
 
     const displayLibraryName = activeLibrary
         ? (activeLibrary.length > 15 ? `${activeLibrary.slice(0, 15)}...` : activeLibrary)
@@ -194,7 +295,7 @@ export default function LibrarySelector({
                     {/* Overlay */}
                     <div
                         className={`absolute inset-0 bg-black/40 backdrop-blur-sm transition-opacity duration-300 pointer-events-auto ${isOpen ? 'opacity-100' : 'opacity-0'}`}
-                        onClick={handleClose}
+                        onClick={() => handleClose('overlay')}
                     />
 
                     {/* Sheet */}
@@ -206,7 +307,7 @@ export default function LibrarySelector({
                             {/* 우상단 X 닫기 버튼 */}
                             <button
                                 type="button"
-                                onClick={handleClose}
+                                onClick={() => handleClose('close_button')}
                                 aria-label="닫기"
                                 className="absolute top-5 right-5 p-2 text-gray-400 active:scale-95 rounded-full active:bg-gray-100 transition-all outline-none focus:outline-none"
                             >

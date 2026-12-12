@@ -602,7 +602,7 @@ async def apply_maker_story_feedback_with_gemini(
 [반환 형식]
 반드시 다음 JSON 구조로 응답해야 합니다:
 {{
-  "caption": "수정 반영된 메이커 스토리 본문\\n\\n#그림책 #책육아 #사이드프로젝트"
+  "caption": "수정 반영된 메이커 스토리 본문\\n\\n #그림책 #책육아 #사이드프로젝트"
 }}
 """
 

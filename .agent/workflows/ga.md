@@ -15,7 +15,7 @@ description: Google Analytics 4(GA4) 데이터를 Python SDK로 추출 및 분�
 * **🔍 유저 검색어 (Search Queries)**: 실제 유저가 입력한 검색 키워드 Top 리스트 (`pagePath`의 `q=` 파라미터 파싱)
 * **📈 트래픽 지표**: Active Users, New Users, Sessions, Page Views, Avg Engagement Duration, Bounce Rate
 * **🚦 채널 지표**: Threads, Naver Blog, Organic Search (Naver/Google), Direct, Kakao 등
-* **⚡ 전환 이벤트**: `click_buy_kyobo`(구매 클릭), `toggle_save_book`(도서 찜), `sign_up`(회원가입) 등
+* **⚡ 전환 이벤트**: `click_buy_kyobo`(구매 클릭), `toggle_save_book`(도서 찜), `check_loan_status`(대출 조회), `submit_book_review`(부모 리뷰 등록), `sign_up`(회원가입) 등
 
 ---
 
@@ -101,8 +101,8 @@ def query_ga4(start_date, end_date, dimensions, metrics, dimension_filter=None, 
 ```
 
 ### 🧼 데이터 정제 및 파싱 핵심 원칙
-1. **신규 회원가입 수 추출**:
-   - `eventName = 'sign_up'` 이벤트 수(`eventCount`)를 쿼리하거나, 필요 시 Supabase `profiles` 테이블의 신규 유저 생성 수와 교차 검증합니다.
+1. **신규 회원가입 수 & 부모 리뷰 수 추출**:
+   - `eventName = 'sign_up'` 및 `eventName = 'submit_book_review'` 이벤트 수(`eventCount`)를 쿼리하고, 필요 시 Supabase `members`(신규 가입) 및 `book_reviews`(`is_ai_generated != True`, 실제 부모 리뷰) 테이블과 교차 검증합니다.
 2. **CSR 실시간 검색어 파싱**:
    - GA4의 `pagePath` 디멘션은 쿼리스트링을 자동 제거하므로, 반드시 **`customEvent:keyword`**, **`searchTerm`**, 그리고 **`pagePathPlusQueryString`**(또는 `pageLocation`) 디멘션을 함께 조회하여 검색어를 파싱합니다:
      ```python
@@ -178,6 +178,7 @@ def query_ga4(start_date, end_date, dimensions, metrics, dimension_filter=None, 
 * **교보문고 구매 클릭 (`click_buy_kyobo`)**: {N}건 (상세 방문 대비 전환율 {N}%)
 * **도서 찜하기 (`toggle_save_book`)**: {N}건
 * **도서관 대출상태 조회 (`check_loan_status`)**: {N}건
+* **부모 리뷰 등록 (`submit_book_review`)**: {N}건 (DB 실리뷰 {N}건)
 
 ---
 

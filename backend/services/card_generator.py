@@ -112,13 +112,50 @@ def wrap_text(text: str, font: ImageFont.FreeTypeFont, max_width: int) -> list:
     return lines
 
 
+def format_recommended_age(age: str) -> str:
+    """DB의 age 값(예: '5세부터', '4-7')을 '(추천 연령 : 4~7세)' 형식으로 변환합니다."""
+    raw = clean_html_text(age or "").strip()
+    if not raw:
+        return ""
+
+    if raw in ("0세부터", "1세부터", "2세부터", "3세부터", "0-3", "0~3세", "0-2세", "0~2세"):
+        label = "0~3세"
+    elif raw in ("4세부터", "5세부터", "6세부터", "7세부터", "4-7", "4~7세") or "유아" in raw:
+        label = "4~7세"
+    elif raw in ("8세부터", "9세부터", "10세부터", "11세부터", "12세부터", "8-12", "8~12세"):
+        label = "8~12세"
+    elif raw in ("13세부터", "16세부터", "13+", "teen", "13세 이상"):
+        label = "13세 이상"
+    else:
+        range_match = re.match(r"^(\d+)\s*[-~]\s*(\d+)\s*세?$", raw)
+        if range_match:
+            label = f"{range_match.group(1)}~{range_match.group(2)}세"
+        else:
+            age_match = re.search(r"(\d+)세", raw)
+            if age_match:
+                age_num = int(age_match.group(1))
+                if 0 <= age_num <= 3:
+                    label = "0~3세"
+                elif 4 <= age_num <= 7:
+                    label = "4~7세"
+                elif 8 <= age_num <= 12:
+                    label = "8~12세"
+                else:
+                    label = "13세 이상"
+            else:
+                label = raw
+
+    return f"(추천 연령 : {label})"
+
+
 def generate_card_news(
     title: str,
     author: str,
     publisher: str,
     cover_url: str,
     description: str,
-    curation_title: str
+    curation_title: str,
+    age: str = "",
 ) -> Image.Image:
     """
     1080x1080 정방형 카드뉴스 생성 (고급 오버랩 레이아웃)
@@ -197,17 +234,18 @@ def generate_card_news(
     title_x = (1080 - title_w) // 2
     draw.text((title_x, title_y), title_text, fill=COLOR_TEXT_PRIMARY, font=font_title)
     
-    # 7. 출판사 정보만 렌더링 (디자인 간소화 및 가독성 증대)
-    info_text = publisher or ""
-    if hasattr(font_info, 'getbbox'):
-        info_bbox = font_info.getbbox(info_text)
-        info_w = info_bbox[2] - info_bbox[0]
-    else:
-        info_w = font_info.getsize(info_text)[0]
-        
+    # 7. 추천 연령 정보 렌더링 (출판사 대신 추천 연령 표기)
+    info_text = format_recommended_age(age)
     info_y = title_y + title_size + 22
-    info_x = (1080 - info_w) // 2
-    draw.text((info_x, info_y), info_text, fill=COLOR_TEXT_SECONDARY, font=font_info)
+    if info_text:
+        if hasattr(font_info, 'getbbox'):
+            info_bbox = font_info.getbbox(info_text)
+            info_w = info_bbox[2] - info_bbox[0]
+        else:
+            info_w = font_info.getsize(info_text)[0]
+
+        info_x = (1080 - info_w) // 2
+        draw.text((info_x, info_y), info_text, fill=COLOR_TEXT_SECONDARY, font=font_info)
     
     # 8. 설명글 렌더링 (흰색 카드 내부 배치, 아래로 내려 정렬)
     max_desc_width = 640

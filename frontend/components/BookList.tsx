@@ -53,6 +53,10 @@ export default function BookList({
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
+  const [loginModalConfig, setLoginModalConfig] = useState({
+    title: "도서관 헛걸음 끝!\n대출 가능한 책만 1초 스캔",
+    description: "우리 동네 도서관만 등록하면,\n지금 빌릴 수 있는 책과 책장 위치가 바로 보여요.",
+  });
   const [shouldAutoOpenLibrary, setShouldAutoOpenLibrary] = useState(false);
   const [savedBookIds, setSavedBookIds] = useState<Set<number>>(new Set());
   const { selectedLibrary, selectedLibraryCode } = useLibrary();
@@ -151,6 +155,10 @@ export default function BookList({
         sessionStorage.setItem("pendingAction", `like_book_${book.id}`);
       }
       sendGAEvent("click_bookmark_unauth", { book_id: book.id, source: "book_list" });
+      setLoginModalConfig({
+        title: "마음에 드는 책, 책장에 쏙!",
+        description: "3초 간편 로그인으로 내 책장에 모아두고\n도서관 갈 때 꺼내 보세요.",
+      });
       setIsLoginModalOpen(true);
       return;
     }
@@ -386,9 +394,9 @@ export default function BookList({
   const bookIds = visibleBooksForLoan.map(b => b.id).join(',');
 
   const { data: loanStatuses } = useQuery({
-    queryKey: ['batch-loan-status', bookIds, selectedLibrary, selectedLibraryCode],
+    queryKey: ['batch-loan-status', bookIds, selectedLibrary, selectedLibraryCode, !!user],
     queryFn: async () => {
-      if (visibleBooksForLoan.length === 0 || !selectedLibrary) return {};
+      if (visibleBooksForLoan.length === 0 || !user || !selectedLibrary) return {};
       try {
         const { fetchLoanStatuses } = await import("@/lib/api");
         return await fetchLoanStatuses(
@@ -401,7 +409,7 @@ export default function BookList({
         throw err;
       }
     },
-    enabled: !!selectedLibrary && visibleBooksForLoan.length > 0,
+    enabled: !!user && !!selectedLibrary && visibleBooksForLoan.length > 0,
     staleTime: 5 * 60 * 1000,
     retry: 1,
     placeholderData: keepPreviousData,
@@ -457,9 +465,36 @@ export default function BookList({
     );
   }
 
-  const libraryControl = (
+  const handleGuestLibraryClick = () => {
+    if (typeof window !== "undefined") {
+      sessionStorage.setItem("returnUrl", window.location.pathname + window.location.search);
+      sessionStorage.setItem("pendingAction", "open_library_selector");
+    }
+    sendGAEvent("click_library_cta_unauth", { source: "book_list" });
+    setLoginModalConfig({
+      title: "도서관 헛걸음 끝!\n대출 가능한 책만 1초 스캔",
+      description: "우리 동네 도서관만 등록하면,\n지금 빌릴 수 있는 책과 책장 위치가 바로 보여요.",
+    });
+    setIsLoginModalOpen(true);
+  };
+
+  const libraryControl = !user ? (
+    <div className="min-w-0 max-w-full flex items-center">
+      <button
+        type="button"
+        onClick={handleGuestLibraryClick}
+        aria-label="내 도서관 설정"
+        className="inline-flex items-center gap-1.5 max-w-full h-9 px-3 rounded-full bg-white border border-brand-primary/60 text-[13.5px] font-semibold text-gray-800 active:bg-amber-50/70 active:scale-[0.98] transition-all cursor-pointer outline-none focus:outline-none"
+      >
+        <MapPin className="w-3.5 h-3.5 text-brand-primary shrink-0" />
+        <span className="truncate">내 도서관 설정</span>
+        <ChevronDown className="w-3.5 h-3.5 text-brand-primary/70 shrink-0" />
+      </button>
+    </div>
+  ) : (
     <div className="min-w-0 max-w-full flex items-center">
       <LibrarySelector
+        source={selectedLibrary ? "book_list_change" : "book_list"}
         autoOpen={shouldAutoOpenLibrary}
         onClose={() => setShouldAutoOpenLibrary(false)}
         customTrigger={(open) =>
@@ -467,7 +502,7 @@ export default function BookList({
             <button
               type="button"
               onClick={() => {
-                sendGAEvent("click_library_cta", { source: "book_list_change", authenticated: Boolean(user) });
+                sendGAEvent("click_library_cta", { source: "book_list_change", authenticated: true });
                 open();
               }}
               aria-label={`선택된 도서관: ${selectedLibrary}. 클릭하여 변경`}
@@ -481,7 +516,7 @@ export default function BookList({
             <button
               type="button"
               onClick={() => {
-                sendGAEvent("click_library_cta", { source: "book_list", authenticated: Boolean(user) });
+                sendGAEvent("click_library_cta", { source: "book_list", authenticated: true });
                 open();
               }}
               aria-label="내 도서관 설정"
@@ -557,7 +592,7 @@ export default function BookList({
                       인기 추천 도서
                     </h3>
                   </div>
-                  {selectedLibrary && (
+                  {user && selectedLibrary && (
                     <div className="self-start sm:self-auto max-w-full">
                       {libraryControl}
                     </div>
@@ -714,6 +749,8 @@ export default function BookList({
               sessionStorage.removeItem("returnUrl");
             }
           }}
+          title={loginModalConfig.title}
+          description={loginModalConfig.description}
         />
       </div>
     </div>

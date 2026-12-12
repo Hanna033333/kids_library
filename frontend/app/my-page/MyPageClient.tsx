@@ -466,7 +466,7 @@ export default function MyPageClient() {
                                 <div className="w-full flex items-center justify-between px-5 py-4 gap-3 min-w-0">
                                     <span className="font-bold text-gray-900 text-[15px] shrink-0 whitespace-nowrap">내 도서관</span>
                                     <div className="min-w-0 shrink flex justify-end">
-                                        <LibrarySelector autoOpen={isAutoOpenLibrary} />
+                                        <LibrarySelector source="my_page" autoOpen={isAutoOpenLibrary} />
                                     </div>
                                 </div>
                             </div>
