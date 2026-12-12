@@ -20,7 +20,7 @@
 
 ### 1-3. 공통 푸터 (`Footer`)
 - 저작권(`© 2026 책자리. All rights reserved.`)
-- 링크: `서비스 소개`(`/intro`) | `이용약관`(`/terms`) | `개인정보 처리방침`(`/privacy`) | `고객 문의`(`mailto:contact@chaekjari.com`)
+- 링크: `서비스 소개`(`/intro`) | `이용약관`(`/terms`) | `개인정보 처리방침`(`/privacy`) | `고객 문의`(`mailto:contact@checkjari.com`)
 
 ### 1-4. 도서관 선택기 (`LibrarySelector`)
 - **트리거**: 기본 버튼(선택 도서관명 15자 말줄임 또는 `'도서관을 선택해주세요'`) 또는 커스텀 트리거

@@ -1,12 +1,18 @@
 'use client'
 export const dynamic = 'force-dynamic'
 
-import { useEffect, Suspense } from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { useEffect, useRef, Suspense } from 'react'
+import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { PageLoader } from '@/components/ui/PageLoader'
 import { sendGAEvent } from '@/lib/analytics'
 import { reportBlockingError } from '@/lib/alert'
+import {
+    GOOGLE_OAUTH_NONCE_KEY,
+    GOOGLE_OAUTH_STATE_KEY,
+    parseGoogleOAuthCallback,
+    clearGoogleOAuthStorage,
+} from '@/lib/google-oauth'
 
 const ADJECTIVES = [
     '지혜로운', '따스한', '포근한', '정겨운', '행복한', '다정한', '꿈꾸는', '다독이는', '슬기로운', '다복한', 
@@ -37,9 +43,17 @@ function generateRandomNickname() {
 
 function AuthCallbackContent() {
     const router = useRouter()
+    const hasHandledRef = useRef(false)
 
     useEffect(() => {
+        if (hasHandledRef.current) return
+        hasHandledRef.current = true
+
         const handleCallback = async () => {
+            if (sessionStorage.getItem('oauth_in_progress')) {
+                sessionStorage.removeItem('oauth_in_progress')
+            }
+
             const isQaMode = localStorage.getItem('supabase.auth.token') === 'TEST_QA_TOKEN'
 
             let user: any = null
@@ -53,9 +67,48 @@ function AuthCallbackContent() {
                     user_metadata: {}
                 }
             } else {
-                const { data: { session }, error } = await supabase.auth.getSession()
-                user = session?.user ?? null
-                sessionError = error
+                const expectedState = sessionStorage.getItem(GOOGLE_OAUTH_STATE_KEY)
+                const rawNonce = sessionStorage.getItem(GOOGLE_OAUTH_NONCE_KEY)
+                const googleCallback = parseGoogleOAuthCallback({
+                    hash: window.location.hash,
+                    search: window.location.search,
+                    expectedState,
+                    rawNonce,
+                })
+
+                if (googleCallback.kind !== 'none') {
+                    clearGoogleOAuthStorage()
+                    if (window.location.hash) {
+                        window.history.replaceState(null, '', window.location.pathname + window.location.search)
+                    }
+                }
+
+                if (googleCallback.kind === 'cancelled') {
+                    const returnUrl = sessionStorage.getItem('returnUrl')
+                    if (returnUrl) sessionStorage.removeItem('returnUrl')
+                    router.replace(returnUrl || '/auth')
+                    return
+                }
+
+                if (googleCallback.kind === 'error') {
+                    reportBlockingError('auth_callback_failed', `google:${googleCallback.reason}`)
+                    router.push('/auth/signup?error=auth_failed')
+                    return
+                }
+
+                if (googleCallback.kind === 'id_token') {
+                    const { data, error } = await supabase.auth.signInWithIdToken({
+                        provider: 'google',
+                        token: googleCallback.idToken,
+                        nonce: googleCallback.rawNonce,
+                    })
+                    user = data?.session?.user ?? data?.user ?? null
+                    sessionError = error
+                } else {
+                    const { data: { session }, error } = await supabase.auth.getSession()
+                    user = session?.user ?? null
+                    sessionError = error
+                }
             }
 
             if (sessionError) {

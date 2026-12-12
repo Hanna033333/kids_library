@@ -6,6 +6,8 @@ import Modal from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { supabase } from '@/lib/supabase';
 import { sendGAEvent } from '@/lib/analytics';
+import { reportBlockingError } from '@/lib/alert';
+import { startGoogleOAuthFlow, clearGoogleOAuthStorage } from '@/lib/google-oauth';
 
 interface LoginPromptModalProps {
     isOpen: boolean;
@@ -49,15 +51,21 @@ export default function LoginPromptModal({
         localStorage.setItem('last_login_provider', provider);
 
         try {
-            const { error } = await supabase.auth.signInWithOAuth({
-                provider,
-                options: {
-                    redirectTo: `${window.location.origin}/auth/callback?step=2`,
-                },
-            });
-            if (error) throw error;
-        } catch (err) {
+            if (provider === 'google') {
+                await startGoogleOAuthFlow(supabase);
+            } else {
+                const { error } = await supabase.auth.signInWithOAuth({
+                    provider,
+                    options: {
+                        redirectTo: `${window.location.origin}/auth/callback?step=2`,
+                    },
+                });
+                if (error) throw error;
+            }
+        } catch (err: any) {
             console.error(`${provider} login error:`, err);
+            reportBlockingError('auth_oauth_failed', `${provider}:${err?.status || err?.name || 'error'}`);
+            if (provider === 'google') clearGoogleOAuthStorage();
             setIsLoading(false);
         }
     };

@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/Button'
 import { PageLoader } from '@/components/ui/PageLoader'
 import { sendGAEvent } from '@/lib/analytics'
 import { reportBlockingError } from '@/lib/alert'
+import { startGoogleOAuthFlow, clearGoogleOAuthStorage } from '@/lib/google-oauth'
 import BackButton from '@/components/BackButton'
 import { useAuth } from '@/context/AuthContext'
 
@@ -44,6 +45,7 @@ export default function AuthClient() {
             if (sessionStorage.getItem('oauth_in_progress')) {
                 sessionStorage.removeItem('oauth_in_progress')
             }
+            clearGoogleOAuthStorage()
         }
         window.addEventListener('pageshow', handlePageShow)
         return () => window.removeEventListener('pageshow', handlePageShow)
@@ -64,6 +66,7 @@ export default function AuthClient() {
         // 외부 OAuth 로그인 페이지(카카오/구글)에서 'Back' 키를 눌러 취소하고 되돌아온 경우
         if (sessionStorage.getItem('oauth_in_progress')) {
             sessionStorage.removeItem('oauth_in_progress')
+            clearGoogleOAuthStorage()
             setIsLoading(false)
             const returnUrl = sessionStorage.getItem('returnUrl')
             if (returnUrl) {
@@ -130,16 +133,11 @@ export default function AuthClient() {
         sendGAEvent('login_attempt', { method: 'google' })
         localStorage.setItem('last_login_provider', 'google')
         try {
-            const { error } = await supabase.auth.signInWithOAuth({
-                provider: 'google',
-                options: {
-                    redirectTo: `${window.location.origin}/auth/callback?step=2`,
-                },
-            })
-            if (error) throw error
+            await startGoogleOAuthFlow(supabase)
         } catch (err: any) {
             reportBlockingError('auth_oauth_failed', `google:${err?.status || err?.name || 'error'}`)
             sessionStorage.removeItem('oauth_in_progress')
+            clearGoogleOAuthStorage()
             setError('구글 로그인 중 오류가 발생했습니다.')
             setIsLoading(false)
         }

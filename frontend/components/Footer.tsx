@@ -39,7 +39,7 @@ export default function Footer() {
                         <span className="text-gray-700">|</span>
 
                         <a
-                            href="mailto:contact@chaekjari.com"
+                            href="mailto:contact@checkjari.com"
                             className="hover:text-white transition-colors"
                         >
                             고객 문의
