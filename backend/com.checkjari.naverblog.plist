@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.checkjari.naverblog</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/zsh</string>
+        <string>/Users/1004823/Desktop/kids_library/backend/run_naver_blog_auto.sh</string>
+    </array>
+
+    <!-- Mac 로그인/부팅 시 즉시 1회 체크 -->
+    <key>RunAtLoad</key>
+    <true/>
+
+    <!-- Mac이 켜져 있는 동안 30분(1800초)마다 체크 (이미 완료/비대상 요일이면 5ms 내 즉시 종료) -->
+    <key>StartInterval</key>
+    <integer>1800</integer>
+
+    <key>StandardOutPath</key>
+    <string>/Users/1004823/Library/Logs/checkjari_naver_blog_launchd.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/1004823/Library/Logs/checkjari_naver_blog_launchd.log</string>
+</dict>
+</plist>
+

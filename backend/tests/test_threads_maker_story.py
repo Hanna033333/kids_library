@@ -157,3 +157,41 @@ def test_publish_approved_feed_uses_text_only_for_maker_story():
     pub_reply.assert_awaited_once()
     _, reply_kwargs = pub_reply.call_args
     assert "https://checkjari.com" in reply_kwargs["reply_text"]
+
+
+def test_build_reply_text_for_authority_curation_with_count():
+    """권위 리스트(칼데콧 등)는 전체 N권 목록 + 청구기호 문구를 생성해야 함"""
+    feed = {
+        "title": "칼데콧 수상작 그림책",
+        "curation_tag": "caldecott",
+        "card_descriptions": ["책 설명 1"],
+    }
+    with patch.object(threads_module, "_count_curation_books", return_value=42):
+        reply_text, share_url = threads_module._build_reply_text_and_share_url(feed)
+
+    assert "방금 본 5권 말고, 칼데콧 수상작 그림책 전체 42권 목록이랑 청구기호" in reply_text
+    assert "🔗 https://checkjari.com/c/caldecott" in reply_text
+    assert share_url == "https://checkjari.com/collections/curation/caldecott"
+
+
+def test_build_reply_text_for_general_curation_and_fallback():
+    """일반 큐레이션은 총 N권 문구를, 조회 실패(0권) 시 안전한 폴백 문구를 생성해야 함"""
+    feed = {
+        "title": "스르륵 꿀잠 그림책",
+        "curation_tag": "잠자리",
+        "card_descriptions": ["책 설명 1"],
+    }
+    with patch.object(threads_module, "_count_curation_books", return_value=28):
+        reply_text, share_url = threads_module._build_reply_text_and_share_url(feed)
+
+    assert "카드 5권 말고도 스르륵 꿀잠 그림책 총 28권 싹 묶어뒀어!" in reply_text
+    assert "🔗 https://checkjari.com/c/sleep" in reply_text
+    assert share_url == "https://checkjari.com/collections/curation/sleep"
+
+    # DB 조회 실패(0 반환) 폴백 검증
+    with patch.object(threads_module, "_count_curation_books", return_value=0):
+        fallback_reply, _ = threads_module._build_reply_text_and_share_url(feed)
+
+    assert "카드 5권 말고도 스르륵 꿀잠 그림책 추천 도서 더 묶어뒀어!" in fallback_reply
+    assert "🔗 https://checkjari.com/c/sleep" in fallback_reply
+

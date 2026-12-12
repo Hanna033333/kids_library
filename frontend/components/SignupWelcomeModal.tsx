@@ -305,6 +305,7 @@ export default function SignupWelcomeModal() {
                         자주 가는 도서관
                     </label>
                     <LibrarySelector
+                        source="signup_welcome"
                         customTrigger={(open) => (
                             <button
                                 type="button"

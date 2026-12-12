@@ -69,8 +69,10 @@ export default function BookDetailClient({
     )
     const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false)
     const { selectedLibrary, selectedLibraryCode } = useLibrary()
-    // 전국 도서관 비로그인 전면 개방: 도서관만 선택하면 로그인 없이도 실시간 대출 여부와 청구기호 확인 가능
-    const effectiveLibrary: LibraryName | null = selectedLibrary
+    // 미로그인 상태에서는 도서관 대출 상태/청구기호를 노출하지 않고, 로그인 후 확인 CTA를 노출한다
+    const effectiveLibrary: LibraryName | null = isAuthLoading
+        ? selectedLibrary
+        : (user ? selectedLibrary : null)
 
     // Handle book navigation
     useEffect(() => {
@@ -142,7 +144,7 @@ export default function BookDetailClient({
             if (error) throw error
             return data || []
         },
-        enabled: !!effectiveLibrary,
+        enabled: !!user && !!effectiveLibrary,
         staleTime: 5 * 60 * 1000,
         refetchOnWindowFocus: false,
     })
@@ -171,7 +173,7 @@ export default function BookDetailClient({
                 includeCallno: true,
             });
         },
-        enabled: !!effectiveLibrary,
+        enabled: !!user && !!effectiveLibrary,
         staleTime: 5 * 60 * 1000,
         retry: 1,
         refetchOnWindowFocus: false,
@@ -326,6 +328,10 @@ export default function BookDetailClient({
 
     const [isLoginModalOpen, setIsLoginModalOpen] = useState(false)
     const [shouldAutoOpenLibrary, setShouldAutoOpenLibrary] = useState(false)
+    const [loginModalProps, setLoginModalProps] = useState({
+        title: "도서관 헛걸음 끝!\n대출 가능한 책만 1초 스캔",
+        description: "우리 동네 도서관만 등록하면,\n지금 빌릴 수 있는 책과 책장 위치가 바로 보여요."
+    })
 
     const handleGuestLibraryChange = () => {
         sessionStorage.setItem('returnUrl', window.location.pathname + window.location.search)
@@ -335,6 +341,10 @@ export default function BookDetailClient({
             source: 'book_detail_unauth_cta',
             holding_library_count: holdingLibraryCount,
         })
+        setLoginModalProps({
+            title: "도서관 헛걸음 끝!\n대출 가능한 책만 1초 스캔",
+            description: "우리 동네 도서관만 등록하면,\n지금 빌릴 수 있는 책과 책장 위치가 바로 보여요."
+        })
         setIsLoginModalOpen(true)
     }
 
@@ -343,6 +353,10 @@ export default function BookDetailClient({
             sessionStorage.setItem('returnUrl', window.location.pathname + window.location.search)
             sessionStorage.setItem('pendingAction', `like_book_${book.id}`)
             sendGAEvent('click_bookmark_unauth', { book_id: book.id })
+            setLoginModalProps({
+                title: "마음에 드는 책, 책장에 쏙!",
+                description: "3초 간편 로그인으로 내 책장에 모아두고\n도서관 갈 때 꺼내 보세요."
+            })
             setIsLoginModalOpen(true)
             return
         }
@@ -625,6 +639,7 @@ export default function BookDetailClient({
                                                 source="book_detail_change"
                                                 autoOpen={shouldAutoOpenLibrary}
                                                 displayLibrary={effectiveLibrary}
+                                                onTriggerClick={!user ? handleGuestLibraryChange : undefined}
                                                 onClose={() => setShouldAutoOpenLibrary(false)}
                                             />
                                         </div>
@@ -691,7 +706,7 @@ export default function BookDetailClient({
                                         </div>
                                     </>
                                 ) : (
-                                    /* 도서관 미선택 상태 -> 클릭 시 전국 도서관 선택 바텀시트 즉시 오픈 (비로그인 전면 개방) */
+                                    /* 미로그인 또는 도서관 미선택 상태 -> 미로그인 시 로그인 모달, 로그인 시 전국 도서관 선택 바텀시트 오픈 */
                                     <LibrarySelector
                                         source="book_detail"
                                         autoOpen={shouldAutoOpenLibrary}
@@ -700,7 +715,11 @@ export default function BookDetailClient({
                                             <button
                                                 type="button"
                                                 onClick={() => {
-                                                    sendGAEvent('click_library_cta', { source: 'book_detail', authenticated: Boolean(user) });
+                                                    if (!user) {
+                                                        handleGuestLibraryChange();
+                                                        return;
+                                                    }
+                                                    sendGAEvent('click_library_cta', { source: 'book_detail', authenticated: true });
                                                     open();
                                                 }}
                                                 className="-mx-2 px-2 py-2.5 w-[calc(100%+1rem)] min-h-[52px] text-left flex items-center justify-between rounded-xl active:bg-gray-50 active:scale-[0.99] transition-all cursor-pointer outline-none focus:outline-none"
@@ -961,6 +980,8 @@ export default function BookDetailClient({
                         sessionStorage.removeItem('returnUrl')
                     }
                 }}
+                title={loginModalProps.title}
+                description={loginModalProps.description}
             />
 
             {/* WIP 미리보기 모달 (미노출 처리) */}

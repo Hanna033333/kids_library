@@ -232,7 +232,6 @@ export default function BooksPageClient({ overrideCuration, overrideAge, initial
         sendGAEvent('search', {
             search_term: trimmed,
             keyword: trimmed,
-            page_path: typeof window !== 'undefined' ? `${window.location.pathname}?q=${encodeURIComponent(trimmed)}` : `/books?q=${encodeURIComponent(trimmed)}`
         });
     }, [routeSearchQuery]);
 
@@ -246,7 +245,6 @@ export default function BooksPageClient({ overrideCuration, overrideAge, initial
             sendGAEvent('search', {
                 search_term: trimmed,
                 keyword: trimmed,
-                page_path: typeof window !== 'undefined' ? `${window.location.pathname}?q=${encodeURIComponent(trimmed)}` : `/books?q=${encodeURIComponent(trimmed)}`
             });
         }
         updateURL({ q: query, age: ageFilter, curation: curationFilter, sort: sortFilter, tag: tagFilter, author: "" });

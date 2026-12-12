@@ -33,7 +33,8 @@ def test_rendering():
             publisher=publisher,
             cover_url=cover_url,
             description=description,
-            curation_title=curation_title
+            curation_title=curation_title,
+            age="5세부터"
         )
         
         # 파일 저장

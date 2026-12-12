@@ -58,7 +58,8 @@ async def test_e2e_pipeline():
                 publisher=publisher,
                 cover_url=cover_url,
                 description=desc,
-                curation_title=curation_title
+                curation_title=curation_title,
+                age=book.get("age") or ""
             )
             
             # 파일 업로드 (E2E 테스트용 고유 폴더에 적재)

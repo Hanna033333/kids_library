@@ -180,7 +180,7 @@ export default function MyLibraryPage() {
                                     </span>
                                 )}
                             </div>
-                            <LibrarySelector />
+                            <LibrarySelector source="my_library" />
                         </div>
                     </div>
 
