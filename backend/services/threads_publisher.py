@@ -199,6 +199,46 @@ async def publish_carousel_to_threads(text: str, image_urls: list) -> str:
     return post_id
 
 
+async def publish_text_to_threads(text: str) -> str:
+    """
+    이미지 없이 본문 글(text)만으로 구성된 텍스트 전용 스레드 포스트를 발행합니다.
+    (메이커 스토리 / 창작자 일상 피드 발행용)
+    """
+    if not THREADS_ACCESS_TOKEN or not THREADS_USER_ID:
+        raise ValueError("❌ 환경 변수에 THREADS_ACCESS_TOKEN 또는 THREADS_USER_ID가 설정되어 있지 않습니다.")
+
+    if not text or not text.strip():
+        raise ValueError("❌ 발행할 텍스트 본문이 비어있습니다.")
+
+    print("🚀 Threads 텍스트 전용 포스트 발행 시작...")
+
+    url = f"https://graph.threads.net/v1.0/{THREADS_USER_ID}/threads"
+    params = {
+        "media_type": "TEXT",
+        "text": text,
+        "access_token": THREADS_ACCESS_TOKEN,
+    }
+
+    async with httpx.AsyncClient() as client:
+        response = await client.post(url, params=params, timeout=15)
+        if response.status_code != 200:
+            error_detail = response.text
+            print(f"❌ 텍스트 컨테이너 생성 실패: {error_detail}")
+            raise RuntimeError(f"Threads API 텍스트 컨테이너 에러 ({response.status_code}): {error_detail}")
+
+        data = response.json()
+        container_id = data["id"]
+
+    print(f"⏳ 텍스트 컨테이너 {container_id} 처리 완료 대기 중...")
+    await poll_container_status(container_id, THREADS_ACCESS_TOKEN)
+
+    print("📣 스레드 피드에 텍스트 포스트 최종 발행 중...")
+    post_id = await publish_threads_container(container_id, THREADS_ACCESS_TOKEN, THREADS_USER_ID)
+    print(f"🎉 스레드 텍스트 포스트 발행 성공! 포스트 ID: {post_id}")
+
+    return post_id
+
+
 async def smoke_test_short_url(reply_text: str) -> None:
     """
     댓글 본문에 포함된 단축 URL(🔗 https://checkjari.com/c/{slug})을 검증합니다.
