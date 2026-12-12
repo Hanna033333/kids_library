@@ -5,8 +5,10 @@ from contextlib import asynccontextmanager
 # Add current directory (backend) to sys.path to ensure 'services', 'api', etc. are found
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+import asyncio
+import httpx
 from api.books import router as books_router
 from api.sync import router as sync_router
 from api.auth import router as auth_router
@@ -15,6 +17,9 @@ from api.threads import router as threads_router
 from api.reviews import router as reviews_router
 from api.reports import router as reports_router, weekly_report_scheduler
 from api.libraries import router as libraries_router
+from core.config import SUPABASE_URL, SUPABASE_KEY
+from core.database import supabase
+from services.alert_notifier import notify_backend_error
 
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -103,6 +108,73 @@ app.include_router(wishlists_router)
 app.include_router(threads_router)
 app.include_router(reports_router)
 app.include_router(libraries_router)
+
+@app.middleware("http")
+async def service_error_alert_middleware(request: Request, call_next):
+    """5xx 응답 또는 미처리 예외 발생 시 기획자 친화적 텔레그램 장애 알림 발송 (/health 제외)"""
+    try:
+        response = await call_next(request)
+    except Exception as exc:
+        if request.url.path != "/health":
+            asyncio.create_task(
+                notify_backend_error(
+                    method=request.method,
+                    path=request.url.path,
+                    status_code=500,
+                    error_summary=type(exc).__name__,
+                )
+            )
+        raise
+
+    if response.status_code >= 500 and request.url.path != "/health":
+        asyncio.create_task(
+            notify_backend_error(
+                method=request.method,
+                path=request.url.path,
+                status_code=response.status_code,
+                error_summary=f"HTTP_{response.status_code}",
+            )
+        )
+    return response
+
+
+@app.get("/health")
+async def health_check():
+    """외부 생존 감시용 심층 헬스체크 (Supabase DB + Auth)"""
+    checks = {"supabase_db": "ok", "supabase_auth": "ok"}
+
+    # 1. Supabase DB 점검 (5초 타임아웃)
+    try:
+        await asyncio.wait_for(
+            asyncio.to_thread(
+                lambda: supabase.table("childbook_items").select("id").limit(1).execute()
+            ),
+            timeout=5.0,
+        )
+    except Exception as exc:
+        checks["supabase_db"] = f"error:{type(exc).__name__}"
+
+    # 2. Supabase Auth 점검 (5초 타임아웃)
+    if SUPABASE_URL and SUPABASE_KEY:
+        try:
+            async with httpx.AsyncClient(timeout=5.0) as client:
+                resp = await client.get(
+                    f"{SUPABASE_URL.rstrip('/')}/auth/v1/health",
+                    headers={"apikey": SUPABASE_KEY},
+                )
+                if resp.status_code != 200:
+                    checks["supabase_auth"] = f"error:HTTP_{resp.status_code}"
+        except Exception as exc:
+            checks["supabase_auth"] = f"error:{type(exc).__name__}"
+    else:
+        checks["supabase_auth"] = "error:missing_config"
+
+    is_healthy = all(v == "ok" for v in checks.values())
+    return JSONResponse(
+        status_code=200 if is_healthy else 503,
+        content={"status": "ok" if is_healthy else "degraded", "checks": checks},
+    )
+
 
 @app.get("/")
 def read_root():

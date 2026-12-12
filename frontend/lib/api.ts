@@ -1,4 +1,5 @@
 import type { Book, BooksResponse, LoanStatus, NationalLibrary, ReviewsResponse, MyReviewsResponse } from "./types";
+import { reportBlockingError } from "./alert";
 
 const isLocal = typeof window !== 'undefined'
   ? (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
@@ -51,6 +52,8 @@ async function apiFetch(path: string, options: ApiFetchOptions): Promise<Respons
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
+  const cleanPath = path.split("?")[0];
+
   try {
     const response = await fetch(`${API_BASE_URL}${path}`, {
       method,
@@ -60,6 +63,9 @@ async function apiFetch(path: string, options: ApiFetchOptions): Promise<Respons
     });
 
     if (!response.ok && !allowStatus.includes(response.status)) {
+      if (response.status === 502 || response.status === 503 || response.status === 504) {
+        reportBlockingError("api_gateway_error", `${response.status}:${cleanPath}`);
+      }
       if (useServerDetail) {
         const errorData = await response.json().catch(() => ({} as { detail?: unknown }));
         const serverDetail = typeof errorData.detail === "string" && errorData.detail.trim()
@@ -71,6 +77,12 @@ async function apiFetch(path: string, options: ApiFetchOptions): Promise<Respons
     }
 
     return response;
+  } catch (err) {
+    // 네트워크 단절(TypeError) 또는 타임아웃(AbortError) 시 백엔드 미도달 장애 리포팅
+    if (err instanceof Error && (err.name === "AbortError" || err.name === "TypeError")) {
+      reportBlockingError("api_unreachable", `${err.name}:${cleanPath}`);
+    }
+    throw err;
   } finally {
     clearTimeout(timeoutId);
   }

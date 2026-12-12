@@ -1,0 +1,145 @@
+name: Service Uptime Monitor
+
+on:
+  schedule:
+    # 10분마다 외부에서 사이트 및 백엔드 헬스체크
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+
+concurrency:
+  group: service-uptime-monitor
+  cancel-in-progress: false
+
+jobs:
+  check-uptime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+
+    steps:
+      - name: Check production endpoints and notify Telegram on outage/recovery
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+          import time
+          import urllib.error
+          import urllib.request
+          from datetime import datetime, timedelta, timezone
+
+          KST = timezone(timedelta(hours=9))
+          TARGETS = [
+              ("사이트(checkjari.com)", "https://checkjari.com", "checkjari.com"),
+              ("백엔드 서버·DB", "https://api.checkjari.com/health", "api.checkjari.com/health"),
+          ]
+
+          def check_url(url: str, timeout: int = 10):
+              req = urllib.request.Request(url, headers={"User-Agent": "Checkjari-Uptime-Monitor/1.0"})
+              for attempt in range(2):
+                  try:
+                      with urllib.request.urlopen(req, timeout=timeout) as resp:
+                          if 200 <= resp.status < 300:
+                              return True, f"HTTP_{resp.status}"
+                          err = f"HTTP_{resp.status}"
+                  except urllib.error.HTTPError as e:
+                      err = f"HTTP_{e.code}"
+                  except Exception as e:
+                      err = type(e).__name__
+                  if attempt == 0:
+                      time.sleep(10)
+              return False, err
+
+          def get_consecutive_prior_failures() -> int:
+              repo = os.getenv("GITHUB_REPOSITORY")
+              token = os.getenv("GITHUB_TOKEN")
+              if not repo or not token:
+                  return 0
+              url = (
+                  f"https://api.github.com/repos/{repo}/actions/workflows/"
+                  f"uptime-monitor.yml/runs?status=completed&per_page=10"
+              )
+              req = urllib.request.Request(
+                  url,
+                  headers={
+                      "Authorization": f"Bearer {token}",
+                      "Accept": "application/vnd.github+json",
+                      "User-Agent": "Checkjari-Uptime-Monitor/1.0",
+                  },
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=10) as resp:
+                      data = json.loads(resp.read().decode("utf-8"))
+                      runs = data.get("workflow_runs", [])
+                      count = 0
+                      for r in runs:
+                          if r.get("conclusion") == "failure":
+                              count += 1
+                          else:
+                              break
+                      return count
+              except Exception as e:
+                  print(f"Warn: failed to fetch prior runs: {e}")
+                  return 0
+
+          def send_telegram(text: str):
+              token = os.getenv("TELEGRAM_BOT_TOKEN")
+              chat_id = os.getenv("TELEGRAM_CHAT_ID")
+              if not token or not chat_id:
+                  print("Telegram secrets not configured; skipping alert.")
+                  return
+              payload = json.dumps({
+                  "chat_id": chat_id,
+                  "text": text,
+                  "disable_web_page_preview": True,
+              }).encode("utf-8")
+              req = urllib.request.Request(
+                  f"https://api.telegram.org/bot{token}/sendMessage",
+                  data=payload,
+                  headers={"Content-Type": "application/json"},
+                  method="POST",
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=10) as resp:
+                      print(f"Telegram alert status: {resp.status}")
+              except Exception as e:
+                  print(f"Failed to send Telegram alert: {e}")
+
+          failures = []
+          for label, url, short_target in TARGETS:
+              ok, detail = check_url(url)
+              print(f"[{'OK' if ok else 'FAIL'}] {label} ({url}) -> {detail}")
+              if not ok:
+                  failures.append((label, short_target, detail))
+
+          prior_failures = get_consecutive_prior_failures()
+          now_hm = datetime.now(KST).strftime("%H:%M")
+
+          if failures:
+              # 최초 장애(prior=0)이거나 연속 6회(약 1시간)마다 리마인드 발송
+              if prior_failures == 0 or (prior_failures % 6 == 0):
+                  labels = ", ".join(f[0] for f in failures)
+                  tech = " / ".join(f"{f[1]}:{f[2]}" for f in failures)
+                  remind = f" (지속 {prior_failures + 1}회)" if prior_failures > 0 else ""
+                  msg = (
+                      f"🚨 [책자리 긴급] {labels} 접속이 안 되고 있어요 ({now_hm}){remind}\n"
+                      f"• 원인: 외부 헬스체크 2회 연속 응답 실패\n"
+                      f"• 조치: 브라우저에서 checkjari.com 접속 여부를 바로 확인해 주세요\n"
+                      f"🛠 {tech}"
+                  )
+                  send_telegram(msg)
+              else:
+                  print(f"Suppressing duplicate outage alert (prior_failures={prior_failures})")
+              sys.exit(1)
+
+          if prior_failures > 0:
+              send_telegram(f"✅ [책자리 복구] 사이트·서버가 다시 정상화됐어요 ({now_hm})")
+          print("All uptime checks passed.")
+          PY
