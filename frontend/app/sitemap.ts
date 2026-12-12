@@ -61,11 +61,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         })
     })
 
-    // 교과서 수록도서 학년별 상세 경로 (영문 canonical 슬러그만 유지하여 중복 SSR 절감)
+    // 교과서 수록도서 학년별 상세 경로 (XML 표준 준수를 위해 &amp; 이스케이프 필수)
     const textbookGrades = ['초등1학년', '초등2학년', '초등3학년', '초등4학년', '초등5학년', '초등6학년']
     textbookGrades.forEach((grade) => {
         routes.push({
-            url: `${baseUrl}/books?curation=textbook&tag=${encodeURIComponent(grade)}`,
+            url: `${baseUrl}/books?curation=textbook&amp;tag=${encodeURIComponent(grade)}`,
             lastModified: new Date(),
             changeFrequency: 'weekly',
             priority: 0.88,
