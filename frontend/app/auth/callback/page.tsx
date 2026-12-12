@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { PageLoader } from '@/components/ui/PageLoader'
 import { sendGAEvent } from '@/lib/analytics'
+import { reportBlockingError } from '@/lib/alert'
 
 const ADJECTIVES = [
     '지혜로운', '따스한', '포근한', '정겨운', '행복한', '다정한', '꿈꾸는', '다독이는', '슬기로운', '다복한', 
@@ -62,6 +63,7 @@ function AuthCallbackContent() {
                 if (msg.includes('already registered') || msg.includes('identity_already_exists')) {
                     router.push('/auth/login?error=existing_account')
                 } else {
+                    reportBlockingError('auth_callback_failed', sessionError.code || `status_${sessionError.status || 'unknown'}`)
                     router.push('/auth/signup?error=auth_failed')
                 }
                 return
@@ -113,6 +115,7 @@ function AuthCallbackContent() {
 
             if (memberError && memberError.code !== 'PGRST116') {
                 console.error('Error fetching member:', memberError)
+                reportBlockingError('auth_member_fetch_failed', memberError.code || 'query_error')
             }
 
             // DB 트리거(023)가 auth.users 생성 시 members 행을 먼저 만들기 때문에
@@ -186,6 +189,7 @@ function AuthCallbackContent() {
 
                 if (!result.ok) {
                     console.error(`Auto-registration failed (status=${result.status}): ${result.reason}`)
+                    reportBlockingError('auth_signup_failed', `${provider || 'unknown'}:${result.status || result.reason || 'failed'}`)
                     // 가입 실패를 GA에 드러낸다. 조용히 삼키면 원인 추적이 불가능해진다
                     sendGAEvent('signup_db_failed', {
                         method: provider || 'unknown',

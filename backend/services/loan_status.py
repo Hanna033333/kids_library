@@ -6,7 +6,7 @@ from typing import List, Dict, Optional
 from datetime import datetime, timedelta
 import logging
 from core.config import DATA4LIBRARY_KEY
-from services.telegram_notifier import send_telegram_message
+from services.alert_notifier import report_external_api_failure, report_external_api_success
 
 logger = logging.getLogger(__name__)
 
@@ -234,6 +234,7 @@ async def fetch_loan_status_single(
         async with session.get(url, params=params, timeout=aiohttp.ClientTimeout(total=15), allow_redirects=False) as response:
             # 302 리다이렉트 = 정보나루 API 점검/한도초과 상태
             if response.status in (301, 302, 303, 307, 308):
+                asyncio.create_task(report_external_api_failure("data4library", f"HTTP_{response.status}"))
                 result = {
                     "available": None,
                     "status": "확인중",
@@ -245,6 +246,7 @@ async def fetch_loan_status_single(
                 data = await response.json()
             except Exception:
                 # JSON 파싱 실패 (HTML 응답 등)
+                asyncio.create_task(report_external_api_failure("data4library", "invalid_json"))
                 return {
                     "available": None,
                     "status": "확인중",
@@ -255,11 +257,16 @@ async def fetch_loan_status_single(
             response_body = data.get("response", {})
             if response_body.get("errCode") or response_body.get("error"):
                 logger.warning(f"Data4Library bookExist error ({lib_code}, {isbn}): {response_body}")
+                err_code = response_body.get("errCode") or response_body.get("error") or "api_error"
+                asyncio.create_task(report_external_api_failure("data4library", str(err_code)[:40]))
                 return {
                     "available": None,
                     "status": "확인중",
                     "updated_at": datetime.now().isoformat()
                 }
+
+            # 정상 응답 시 연속 실패 카운터 초기화
+            report_external_api_success("data4library")
 
             # 응답 파싱
             result_data = response_body.get("result", {})
@@ -284,12 +291,14 @@ async def fetch_loan_status_single(
             return result
             
     except asyncio.TimeoutError:
+        asyncio.create_task(report_external_api_failure("data4library", "timeout"))
         return {
             "available": None,
             "status": "확인중",
             "updated_at": datetime.now().isoformat()
         }
     except Exception as e:
+        asyncio.create_task(report_external_api_failure("data4library", type(e).__name__))
         return {
             "available": None,
             "status": "확인중",
@@ -390,19 +399,12 @@ async def fetch_loan_status_batch(
             for book in books_with_isbn
         )
         if all_failed:
-            async def maybe_send_warning():
-                global LAST_WARNING_SENT_AT
-                async with get_warning_lock():
-                    now = datetime.now()
-                    if LAST_WARNING_SENT_AT is None or (now - LAST_WARNING_SENT_AT) > timedelta(hours=1):
-                        LAST_WARNING_SENT_AT = now
-                        warning_text = (
-                            f"🚨 <b>[책자리 API 경고] 도서관 정보나루 연동 장애 감지</b>\n\n"
-                            f"조회 대상 도서 전체가 '확인중' 상태로 반환되었습니다. IP 차단이나 정보나루 API 서버 장애 가능성이 높습니다.\n"
-                            f"- 조회 도서 수: {len(books_with_isbn)}권\n"
-                            f"- 감지 시간: {now.strftime('%Y-%m-%d %H:%M:%S')} (KST)"
-                        )
-                        await send_telegram_message(warning_text)
-            asyncio.create_task(maybe_send_warning())
+            asyncio.create_task(
+                report_external_api_failure(
+                    "data4library",
+                    f"batch_all_failed({len(books_with_isbn)})",
+                    threshold=1,
+                )
+            )
     
     return loan_info

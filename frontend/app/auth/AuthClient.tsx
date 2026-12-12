@@ -7,6 +7,7 @@ import Link from 'next/link'
 import { Button } from '@/components/ui/Button'
 import { PageLoader } from '@/components/ui/PageLoader'
 import { sendGAEvent } from '@/lib/analytics'
+import { reportBlockingError } from '@/lib/alert'
 import BackButton from '@/components/BackButton'
 import { useAuth } from '@/context/AuthContext'
 
@@ -115,6 +116,7 @@ export default function AuthClient() {
             })
             if (error) throw error
         } catch (err: any) {
+            reportBlockingError('auth_oauth_failed', `kakao:${err?.status || err?.name || 'error'}`)
             sessionStorage.removeItem('oauth_in_progress')
             setError('카카오 로그인 중 오류가 발생했습니다.')
             setIsLoading(false)
@@ -136,6 +138,7 @@ export default function AuthClient() {
             })
             if (error) throw error
         } catch (err: any) {
+            reportBlockingError('auth_oauth_failed', `google:${err?.status || err?.name || 'error'}`)
             sessionStorage.removeItem('oauth_in_progress')
             setError('구글 로그인 중 오류가 발생했습니다.')
             setIsLoading(false)
