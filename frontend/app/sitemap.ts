@@ -5,14 +5,28 @@ import { VALID_TAXONOMY } from '@/lib/constants/taxonomy'
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     const supabase = createClient()
 
-    // Get all books (not hidden)
-    const { data: books } = await supabase
-        .from('childbook_items')
-        .select('id, updated_at')
-        .or('is_hidden.is.null,is_hidden.eq.false')
-        .order('id')
+    // Supabase 기본 1,000건 제한을 우회하여 실제 소장 도서 전체를 페이지네이션 조회
+    const books: { id: number; updated_at: string | null }[] = []
+    const PAGE_SIZE = 1000
+    let from = 0
 
-    const baseUrl = 'https://www.checkjari.com'
+    while (true) {
+        const { data, error } = await supabase
+            .from('childbook_items')
+            .select('id, updated_at')
+            .or('is_hidden.is.null,is_hidden.eq.false')
+            .not('pangyo_callno', 'is', null)
+            .neq('pangyo_callno', '없음')
+            .order('id', { ascending: true })
+            .range(from, from + PAGE_SIZE - 1)
+
+        if (error || !data || data.length === 0) break
+        books.push(...data)
+        if (data.length < PAGE_SIZE) break
+        from += PAGE_SIZE
+    }
+
+    const baseUrl = 'https://checkjari.com'
 
     const routes: MetadataRoute.Sitemap = [
         { url: baseUrl, lastModified: new Date(), changeFrequency: 'daily', priority: 1 },
@@ -36,8 +50,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         })
     })
 
-    // Additional specific curations
-    const specialCurations = ['winter-vacation', 'summer-vacation', 'research-council', 'caldecott', 'textbook']
+    // Additional specific curations (research-council, caldecott는 전용 경로와 중복되므로 제외)
+    const specialCurations = ['winter-vacation', 'summer-vacation', 'textbook']
     specialCurations.forEach((curation) => {
         routes.push({
             url: `${baseUrl}/collections/curation/${encodeURIComponent(curation)}`,

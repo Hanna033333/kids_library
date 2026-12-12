@@ -188,25 +188,6 @@ export default async function CurationPage({ params }: Props) {
                     dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
                 />
             )}
-            
-            {/* 1번 전략: 검색 봇이 100% 긁어갈 수 있는 정적 텍스트 정보 노출 */}
-            <article className="hidden" aria-hidden="true" style={{ display: 'none' }}>
-                <h1>책자리 {curationTag === 'textbook' || curationTag === '교과서수록' ? '초등 1~6학년 국어 교과서 수록도서 및 필독서' : `${curationTag} 맞춤 도서 추천`} 컬렉션</h1>
-                <p>
-                    {curationTag === 'textbook' || curationTag === '교과서수록'
-                        ? '초등학교 1학년, 2학년, 3학년, 4학년, 5학년, 6학년 국어 교과서에 수록된 그림책과 동화책 목록입니다. 주변 도서관 실시간 대출 상태와 청구기호를 확인하고 대출해 보세요.'
-                        : '어떤 책을 읽혀야 할지 모르는 부모님을 위한 특별 큐레이션'}
-                </p>
-                {jsonLd && (
-                    <ul>
-                        {(jsonLd as any).itemListElement.map((el: any) => (
-                            <li key={el.item.url}>
-                                <a href={el.item.url}>{el.item.name}</a> - 저자: {el.item.author.name}
-                            </li>
-                        ))}
-                    </ul>
-                )}
-            </article>
 
             {/* useSearchParams() 사용에 따른 Next.js CSR Bailout 에러 차단을 위해 Suspense Boundary로 감싸기 */}
             <Suspense fallback={<PageLoader />}>

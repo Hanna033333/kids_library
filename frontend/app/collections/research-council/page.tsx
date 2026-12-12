@@ -1,5 +1,7 @@
 import { Metadata } from 'next'
 import ResearchCouncilClient from './ResearchCouncilClient'
+import { createClient } from '@/lib/supabase-server'
+import { getResearchCouncilBooks } from '@/lib/home-api'
 
 export const metadata: Metadata = {
     metadataBase: new URL("https://checkjari.com"),
@@ -15,7 +17,7 @@ export const metadata: Metadata = {
         siteName: "책자리",
         locale: "ko_KR",
         type: "website",
-        images: [{ url: "/logo.png", width: 1200, height: 630, alt: "어린이 도서 연구회 추천 도서 - 책자리" }]
+        images: [{ url: "/logo.png", width: 512, height: 512, alt: "어린이 도서 연구회 추천 도서 - 책자리" }]
     },
     twitter: {
         card: "summary_large_image",
@@ -28,6 +30,38 @@ export const metadata: Metadata = {
 
 export const revalidate = 86400
 
-export default function ResearchCouncilPage() {
-    return <ResearchCouncilClient />
+export default async function ResearchCouncilPage() {
+    const supabase = createClient()
+    const books = await getResearchCouncilBooks(20, supabase, false, true)
+
+    const jsonLd = {
+        '@context': 'https://schema.org',
+        '@type': 'ItemList',
+        name: '어린이 도서 연구회 추천 도서 - 책자리',
+        description: '어린이 도서 전문가가 엄선한 믿고 보는 필독서 리스트',
+        url: 'https://checkjari.com/collections/research-council',
+        numberOfItems: books.length,
+        itemListElement: books.slice(0, 10).map((book: any, index: number) => ({
+            '@type': 'ListItem',
+            position: index + 1,
+            item: {
+                '@type': 'Book',
+                name: book.title,
+                ...(book.author ? { author: { '@type': 'Person', name: book.author } } : {}),
+                ...(book.isbn ? { isbn: book.isbn } : {}),
+                ...(book.image_url ? { image: book.image_url } : {}),
+                url: `https://checkjari.com/book/${book.id}`,
+            },
+        })),
+    }
+
+    return (
+        <>
+            <script
+                type="application/ld+json"
+                dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+            />
+            <ResearchCouncilClient />
+        </>
+    )
 }

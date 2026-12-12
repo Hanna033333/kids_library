@@ -37,18 +37,6 @@ export default function ResearchCouncilClient() {
         }
     }, [])
 
-    useEffect(() => {
-        const jsonLd = {
-            '@context': 'https://schema.org', '@type': 'ItemList',
-            name: '어린이 도서 연구회 추천 도서', description: '전문가가 엄선한 믿고 보는 어린이 필독서'
-        }
-        const script = document.createElement('script')
-        script.type = 'application/ld+json'
-        script.text = JSON.stringify(jsonLd)
-        document.head.appendChild(script)
-        return () => { document.head.removeChild(script) }
-    }, [])
-
     return (
         <div className="min-h-screen bg-[#F7F7F7]">
             <PageHeader title="어린이도서연구회" showHome={true} />
