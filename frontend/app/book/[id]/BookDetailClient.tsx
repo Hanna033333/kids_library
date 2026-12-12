@@ -519,6 +519,7 @@ export default function BookDetailClient({
             <PageHeader
                 title="도서 정보"
                 showHome={true}
+                headingTag="div"
                 rightSlot={
                     <div className="flex items-center">
                         {user ? (

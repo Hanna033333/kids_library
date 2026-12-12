@@ -86,10 +86,27 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
 
     const fullTitle = `${title} | 책자리`
 
-    // Generate canonical URL with query parameters
+    // Generate canonical URL: 알려진 큐레이션은 정식 랜딩 경로로 정규화하여 중복 색인 방지
     const searchEntries = Object.entries(searchParams).filter(([_, v]) => v !== undefined) as [string, string][]
     const params = new URLSearchParams(searchEntries).toString()
-    const canonicalUrl = params ? `/books?${params}` : '/books'
+    let canonicalUrl = params ? `/books?${params}` : '/books'
+    if (curation && !tag && !q) {
+        if (curation === 'caldecott') {
+            canonicalUrl = '/caldecott'
+        } else if (curation === 'research-council' || curation === '어린이도서연구회') {
+            canonicalUrl = '/collections/research-council'
+        } else if (curation === 'winter-vacation' || curation === '겨울방학') {
+            canonicalUrl = '/collections/curation/winter-vacation'
+        } else if (curation === 'summer-vacation' || curation === '여름방학' || curation === '여름방학2026') {
+            canonicalUrl = '/collections/curation/summer-vacation'
+        } else if (curation === 'textbook' || curation === '교과서수록') {
+            canonicalUrl = '/collections/curation/textbook'
+        } else if (matchedTaxonomy) {
+            canonicalUrl = `/collections/curation/${encodeURIComponent(matchedTaxonomy.slug)}`
+        }
+    }
+
+    const shouldIndex = !q
 
     return {
         metadataBase: new URL('https://checkjari.com'),
@@ -106,12 +123,12 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
             type: 'website',
             siteName: '책자리',
             locale: 'ko_KR',
-            url: `https://checkjari.com/books${params ? `?${params}` : ''}`,
+            url: `https://checkjari.com${canonicalUrl}`,
             images: [
                 {
                     url: '/logo.png',
-                    width: 1200,
-                    height: 630,
+                    width: 512,
+                    height: 512,
                     alt: fullTitle
                 }
             ]
@@ -123,10 +140,10 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
             images: ['/logo.png']
         },
         robots: {
-            index: true,
+            index: shouldIndex,
             follow: true,
             googleBot: {
-                index: true,
+                index: shouldIndex,
                 follow: true
             }
         }

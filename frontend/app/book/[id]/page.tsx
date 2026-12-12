@@ -7,7 +7,6 @@ import { createClient } from '@/lib/supabase'
 import { getBooksByTag, getBooksByTopicTag, getTextbookBooks, getPopularBooksByAge, getBooksByAuthor } from '@/lib/home-api'
 import { getAgeGroupKey } from '@/lib/utils/age'
 import { getPrimaryCurationTag, getTopicCurationTag, extractGradeTag, isSpecialTag } from '@/lib/utils/curation-filter'
-import { sanitizeDescriptionHtml } from '@/lib/utils/sanitize-html'
 
 interface Props {
     params: Promise<{ id: string }>
@@ -264,28 +263,6 @@ export default async function BookDetailPage({ params }: Props) {
                     type="application/ld+json"
                     dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
                 />
-                
-                {/* 1번 전략: 검색 로봇 봇을 위한 오리지널 정적 시맨틱 텍스트 구조 */}
-                {/* 검색 봇(네이버, 구글)은 Javascript가 배제된 원본 HTML 파싱 시점에 큐레이션 해설과 상세 소개를 완벽하게 인덱싱합니다. */}
-                <article className="hidden" aria-hidden="true" style={{ display: 'none' }}>
-                    <h2>{book.title}</h2>
-                    <p>저자: {book.author}</p>
-                    <p>출판사: {book.publisher}</p>
-                    <p>연령: {book.age}</p>
-                    <p>분류: {book.category}</p>
-                    {book.curation_note && (
-                        <section>
-                            <h2>책자리 AI 전문 사서의 정서/상황별 맞춤 큐레이션 코멘트</h2>
-                            <p>{book.curation_note}</p>
-                        </section>
-                    )}
-                    {book.description && (
-                        <section>
-                            <h2>도서 상세 소개</h2>
-                            <div dangerouslySetInnerHTML={{ __html: sanitizeDescriptionHtml(book.description) }} />
-                        </section>
-                    )}
-                </article>
 
                 <BookDetailClient 
                     book={book} 

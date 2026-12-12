@@ -138,7 +138,7 @@ export default async function HomePage() {
         url: 'https://checkjari.com',
         logo: {
           '@type': 'ImageObject',
-          url: 'https://checkjari.com/icon-512.png',
+          url: 'https://checkjari.com/logo.png',
           width: 512,
           height: 512,
         },
