@@ -200,6 +200,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         sessionStorage.removeItem('qa_member_state')
         sessionStorage.removeItem('qa_saved_nickname')
         sessionStorage.removeItem('qa_preferred_child_age')
+        sessionStorage.removeItem('qa_preferred_library')
         sessionStorage.removeItem('generatedNickname')
         sessionStorage.removeItem('showSignupComplete')
         sessionStorage.removeItem('pendingAction')

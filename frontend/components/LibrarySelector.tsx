@@ -26,7 +26,7 @@ export default function LibrarySelector({
     onClose?: () => void
     source?: string
 }) {
-    const { selectedLibrary, setSelectedLibrary } = useLibrary()
+    const { selectedLibrary, selectedLibraryCode, setSelectedLibrary } = useLibrary()
     const { user } = useAuth()
     const activeLibrary = displayLibrary !== undefined ? displayLibrary : selectedLibrary
     const [isOpen, setIsOpen] = useState(autoOpen)
@@ -402,7 +402,9 @@ export default function LibrarySelector({
                                     </div>
                                 ) : (
                                     libraries.map((lib) => {
-                                        const isSelected = selectedLibrary === lib.name
+                                        const isSelected = selectedLibraryCode
+                                            ? selectedLibraryCode === lib.code
+                                            : selectedLibrary === lib.name
                                         return (
                                             <button
                                                 key={lib.code}

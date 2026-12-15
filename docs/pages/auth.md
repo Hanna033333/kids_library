@@ -1,6 +1,6 @@
 # 로그인 / 회원가입 (`/auth`, `/auth/callback`)
 
-> 파일: `app/auth/page.tsx`, `app/auth/AuthClient.tsx`, `app/auth/signup/page.tsx`, `app/auth/callback/page.tsx`, `app/auth/login/page.tsx`, `app/login/page.tsx`, `app/signup/page.tsx`, `lib/google-oauth.ts`, `components/ui/LoginPromptModal.tsx`
+> 파일: `app/auth/page.tsx`, `app/auth/AuthClient.tsx`, `app/auth/signup/page.tsx`, `app/auth/callback/page.tsx`, `app/auth/login/page.tsx`, `app/login/page.tsx`, `app/signup/page.tsx`, `lib/google-oauth.ts`, `lib/google-one-tap.ts`, `lib/inapp-browser.ts`, `components/ui/LoginPromptModal.tsx`
 
 ---
 
@@ -17,6 +17,13 @@
 - **OAuth 전용**: 이메일/비밀번호 입력 폼 없음
   - **카카오**: `supabase.auth.signInWithOAuth({ provider: 'kakao' })` 사용
   - **Google**: 동의 화면에 `*.supabase.co` 대신 `checkjari.com`이 노출되도록 상용(`checkjari.com`, `www.checkjari.com`) 및 로컬(`localhost`, `127.0.0.1`)에서는 Google OIDC(`response_type=id_token`, SHA-256 `nonce`, CSRF `state`)로 직접 이동(`redirect_uri=${origin}/auth/callback`)하며, 유동적인 Vercel Preview(`*.vercel.app`) 도메인에서만 Supabase OAuth로 자동 폴백 (`lib/google-oauth.ts`)
+  - **Google 클릭 시 환경별 분기** (`startGoogleOAuthFlow`, 유저가 Google 버튼을 직접 눌렀을 때만 실행):
+    - **카카오톡 인앱(iOS·Android)**: `kakaotalk://web/openExternal`로 Safari/Chrome 자동 전환 (Google `403 disallowed_useragent` 차단 방지)
+    - **스레드·인스타·페북·네이버·라인 등 Android 인앱**: `intent://`로 Chrome 자동 전환 (미설치 시 `S.browser_fallback_url`로 기본 브라우저)
+    - 외부 전환 시 `/auth?provider=google&returnUrl=...&pendingAction=...` 브릿지 URL로 원래 보던 페이지·대기 액션(도서관 선택/찜) 전달, 인앱 탭은 1.5초 후 로딩 해제
+    - **iOS 스레드·인스타 등 외부 전환 불가 인앱**: 기존 Google 계정 로그인 화면(OIDC)으로 진행
+    - **일반 브라우저**: 로그인 모달 오픈/`/auth` 진입 시 `gsi/client` 스크립트만 백그라운드 프리로드 → Google 클릭 시 **Google One Tap 바텀팝업** 노출 → 계정 선택 시 `signInWithIdToken` 후 `/auth/callback?step=2` 합류 / 미노출(쿨다운·미로그인·원본 미등록 등) 시 계정 선택 화면으로 즉시 폴백 / 유저가 바텀팝업을 닫으면 버튼 선택 상태로 복귀
+  - **브릿지 수신 보안**: `returnUrl`은 `/` 시작 내부 경로만 허용(`//`, `/\`, 제어문자, `/auth` 루프 차단), `pendingAction`은 `open_library_selector`·`like_book_{id}`만 허용 (`lib/inapp-browser.ts`)
 - **마지막 로그인 표시**: `localStorage('last_login_provider')` 일치 버튼에 `"마지막 로그인"` 뱃지 노출
 - **QA 버튼**: 개발/Preview(비운영) 환경에서만 `"QA 테스터로 로그인 (개발용)"` 버튼 노출
 - **자동/예외 처리**:
@@ -46,3 +53,4 @@
 ## 3. 정책 / 주의사항
 - 로그인/가입 페이지는 검색엔진 색인 제외(`robots: noindex, nofollow`).
 - 이메일 미제공 카카오 계정은 가입 차단 처리 유지.
+- Google One Tap은 로그인 팝업에서 유저가 Google을 선택했을 때만 노출(자동 노출 금지). 상용 노출을 위해 Google Cloud Console OAuth 클라이언트의 `승인된 자바스크립트 원본`에 `https://checkjari.com`, `https://www.checkjari.com` 등록 필요 (미등록 시 계정 선택 화면으로 자동 폴백).

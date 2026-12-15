@@ -21,8 +21,8 @@ export const dynamicParams = true
 export async function generateStaticParams() {
     const specialCurations = ['winter-vacation', 'summer-vacation', 'research-council', 'caldecott', 'textbook', '교과서수록']
     const aiSlugs = VALID_TAXONOMY.map(item => item.slug)
-    const allTags = [...aiSlugs, ...specialCurations]
-    
+    const allTags = Array.from(new Set([...aiSlugs, ...specialCurations]))
+
     return allTags.map((tag) => ({
         tag: encodeURIComponent(tag),
     }))
@@ -41,9 +41,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     let keywords = '어린이 도서 추천, 아동 도서 검색, 도서 큐레이션, 어린이 정서 발달, 상황별 그림책, 도서 대출 확인'
 
     if (curationTag === 'winter-vacation' || curationTag === '겨울방학' || curationTag === '겨울방학2026') {
-        title = '스마트폰만 보는 아이, 방학 때 뭐 읽힐까요? | 겨울방학 추천도서'
-        description = '사서가 직접 뽑았다! 실패 없는 겨울방학 추천도서 리스트를 도서관에서 바로 대출하세요. 초등학생 필독서부터 인기 베스트까지 한눈에 확인하세요.'
-        keywords = '겨울방학 독서 숙제, 초등 겨울방학 추천도서, 문해력 향상 도서, 독서록 쓰기 좋은 책, 학년별 추천 도서, 사서 추천'
+        title = '2026 겨울방학 추천도서 목록 (서울시교육청 권장도서) & 도서관 대출'
+        description = '서울특별시교육청어린이도서관이 엄선한 유아·초등 학년별 2026 겨울방학 권장도서 40선! 내 주변 도서관 실시간 대출 가능 상태와 청구기호를 3초 만에 확인해 보세요.'
+        keywords = '2026 겨울방학 추천도서, 서울시교육청 겨울방학 권장도서, 초등 겨울방학 필독서, 유아 겨울방학 그림책, 학년별 추천 도서, 도서관 대출, 책자리'
     } else if (curationTag === 'summer-vacation' || curationTag === '여름방학' || curationTag === '여름방학2026') {
         title = '2026 여름방학 사서 추천도서 목록 & 도서관 대출'
         description = '여름방학 독서 걱정 끝! 교육청과 현직 사서가 엄선한 초등/유아 학년별 여름방학 필수 도서 목록을 확인하고, 내 주변 도서관에서 바로 대출하거나 소장 상태를 조회해 보세요.'
@@ -123,15 +123,15 @@ export default async function CurationPage({ params }: Props) {
     let jsonLd = null;
 
     // Supabase 직접 조회를 통해 구조화된 데이터(JSON-LD ItemList) 및 초기 데이터 생성
-    const isKnownCuration = ['winter-vacation', 'summer-vacation', 'research-council', 'caldecott', '여름방학2026', 'textbook', '교과서수록'].includes(curationTag) || 
-                            VALID_AI_TAGS.includes(curationTag);
-                             
+    const isKnownCuration = ['winter-vacation', '겨울방학', '겨울방학2026', 'summer-vacation', 'research-council', 'caldecott', '여름방학2026', 'textbook', '교과서수록'].includes(curationTag) ||
+        VALID_AI_TAGS.includes(curationTag);
+
     if (!isKnownCuration) {
         notFound();
     }
 
     const supabase = createClient();
-    const isAiCuration = !['winter-vacation', 'summer-vacation', 'research-council', 'caldecott', '여름방학2026', 'textbook', '교과서수록'].includes(curationTag);
+    const isAiCuration = !['winter-vacation', '겨울방학', '겨울방학2026', 'summer-vacation', 'research-council', 'caldecott', '여름방학2026', 'textbook', '교과서수록'].includes(curationTag);
     const defaultSort = isAiCuration ? 'confidence_score_desc' : 'title';
 
     let initialBooks: Book[] = [];

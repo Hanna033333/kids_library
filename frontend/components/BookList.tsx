@@ -59,7 +59,7 @@ export default function BookList({
   });
   const [shouldAutoOpenLibrary, setShouldAutoOpenLibrary] = useState(false);
   const [savedBookIds, setSavedBookIds] = useState<Set<number>>(new Set());
-  const { selectedLibrary, selectedLibraryCode } = useLibrary();
+  const { selectedLibrary, selectedLibraryCode, isLibrarySynced = true } = useLibrary();
   const [isMobile, setIsMobile] = useState(false);
   const [isMounted, setIsMounted] = useState(false);
   const observerTarget = useRef<HTMLDivElement>(null);
@@ -97,6 +97,7 @@ export default function BookList({
       setSavedBookIds((prev) => (prev.size === 0 ? prev : new Set()));
       return;
     }
+    if (!isLibrarySynced) return;
 
     let isCancelled = false;
     const initUserActions = async () => {
@@ -146,7 +147,7 @@ export default function BookList({
     return () => {
       isCancelled = true;
     };
-  }, [user?.id, queryClient]);
+  }, [user?.id, isLibrarySynced, queryClient]);
 
   const handleToggleBookSave = useCallback(async (book: Book) => {
     if (!user) {
@@ -261,7 +262,7 @@ export default function BookList({
         return filterByAgeIfSet(books, 7);
       }
       // 4. 겨울방학 / 여름방학 (홈 화면과 동일한 14권 풀 기준)
-      if (curationFilter === "겨울방학" || curationFilter === "winter-vacation") {
+      if (curationFilter === "겨울방학" || curationFilter === "winter-vacation" || curationFilter === "겨울방학2026") {
         const { getWinterBooks } = await import("@/lib/home-api");
         const books = await getWinterBooks(14, undefined, !!user);
         return filterByAgeIfSet(books, 7);
@@ -346,7 +347,7 @@ export default function BookList({
         } else if (curationFilter === "어린이도서연구회" || curationFilter === "research-council") {
           const { getResearchCouncilBooks } = await import("@/lib/home-api");
           curationFallback = await getResearchCouncilBooks(14, undefined, !!user);
-        } else if (curationFilter === "겨울방학" || curationFilter === "winter-vacation") {
+        } else if (curationFilter === "겨울방학" || curationFilter === "winter-vacation" || curationFilter === "겨울방학2026") {
           const { getWinterBooks } = await import("@/lib/home-api");
           curationFallback = await getWinterBooks(14, undefined, !!user);
         } else if (curationFilter === "여름방학" || curationFilter === "summer-vacation" || curationFilter === "여름방학2026") {

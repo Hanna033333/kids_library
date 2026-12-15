@@ -61,15 +61,13 @@ def count_books_by_tag_raw(tag: str) -> int:
     ])
 
 def count_books_by_tag(tag: str) -> int:
-    """getBooksFromSupabase / search_books_service 동일 패턴 (청구기호 있는 것만) — 목록/SEO 페이지 기준"""
+    """getBooksFromSupabase / search_books_service 동일 패턴 (청구기호 조건 없음) — 목록/SEO 페이지 기준"""
     or_filter = f'curation_tag.eq."{tag}",curation_tag.like."{tag},%",curation_tag.eq."#{tag}",curation_tag.like."#{tag},%"'
     return _count([
         ("select", "id"),
         ("or", f"({or_filter})"),
         ("is_hidden", "not.eq.true"),
         ("image_url", "not.is.null"),
-        ("pangyo_callno", "not.is.null"),
-        ("pangyo_callno", "not.eq.없음"),
         ("limit", "100"),
     ])
 
@@ -84,14 +82,12 @@ def count_books_ilike_raw(tag: str) -> int:
     ])
 
 def count_books_ilike(tag: str) -> int:
-    """목록/SEO 페이지 기준 ilike 매칭 (청구기호 필수)"""
+    """목록/SEO 페이지 기준 ilike 매칭 (청구기호 조건 없음)"""
     return _count([
         ("select", "id"),
         ("curation_tag", f"ilike.%{tag}%"),
         ("is_hidden", "not.eq.true"),
         ("image_url", "not.is.null"),
-        ("pangyo_callno", "not.is.null"),
-        ("pangyo_callno", "not.eq.없음"),
         ("limit", "100"),
     ])
 
@@ -147,6 +143,7 @@ SPECIAL = [
     {'tag': 'caldecott',    'label': '칼데콧 수상작',        'mode': 'ilike'},
     {'tag': '어린이도서연구회', 'label': '어린이도서연구회',    'mode': 'ilike'},
     {'tag': '여름방학2026',  'label': '여름방학2026',         'mode': 'ilike'},
+    {'tag': '겨울방학2026',  'label': '겨울방학2026',         'mode': 'ilike'},
 ]
 
 # ── 메인 ──────────────────────────────────────────────────────────────────────

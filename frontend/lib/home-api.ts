@@ -190,6 +190,30 @@ export async function getWinterBooks(limit: number = 7, client?: SupabaseClient,
 }
 
 /**
+ * 겨울방학 추천 도서 전체 풀 가져오기 (홈 학년별 탭 쇼케이스용 - 전 탭 즉시 전환 지원)
+ */
+export async function getAllWinterBooks(client?: SupabaseClient, includeLibraryInfo: boolean = false, failOnError: boolean = false): Promise<Book[]> {
+    const supabase = client || createClient()
+
+    const { data, error } = await visibleBooks(supabase, bookSelect(includeLibraryInfo))
+        .ilike('curation_tag', '%겨울방학2026%')
+        .order('id', { ascending: true })
+        .limit(100)
+
+    if (error) {
+        handleQueryError('Error fetching all winter books', error, failOnError)
+        return []
+    }
+
+    if (!data || data.length === 0) {
+        return []
+    }
+
+    const seed = getDayOfYear() * 0.001
+    return seededShuffle(data, seed) as any
+}
+
+/**
  * 여름방학 추천 도서 가져오기 (매일 랜덤 7권 선정)
  */
 export async function getSummerBooks(limit: number = 7, client?: SupabaseClient, includeLibraryInfo: boolean = false, failOnError: boolean = false): Promise<Book[]> {

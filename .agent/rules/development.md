@@ -99,12 +99,8 @@ trigger: always_on
     - 데이터 처리 및 AI 스크립트 작성 시 `backend/.env` 경로를 자동으로 탐색하도록 상위 경로 폴백(`Path(__file__).resolve().parents[2] / ".env"`) 처리를 적용한다.
 40. **AWS 환경변수 수정 안내 트러블슈팅**:
     - 사용자 화면/로그상 이미 AWS SSH 터미널에 접속된 상태(`ubuntu@...`)인 경우 로컬 `scp` 명령어 안내를 지양하고, 서버 내부 직수정(`nano ~/kids_library/backend/.env`) 후 `sudo systemctl restart fastapi.service` 안내를 우선 제공한다.
-41. **공공도서관 실소장 도서 엄격 원칙 및 청구기호 동기화 (Strict Real-holding Callno Policy)**:
-    - **가상/임의 청구기호 생성 절대 금지**: 연동된 공공도서관에 소장되지 않은 도서에 대해 전국 표준 KDC 분류나 임의의 청구기호를 생성하여 강제로 노출시켜서는 안 된다. 실제 도서관에 없는 책이 노출되면 유저가 헛걸음하게 되어 서비스 신뢰도를 치명적으로 훼손한다.
-    - **미소장 도서 미노출 원칙**: 연동된 모든 공공도서관에서 미소장인 도서는 `childbook_items.pangyo_callno = NULL` 상태를 유지하여 검색 및 큐레이션 목록에서 자연스럽게 노출되지 않도록(제외) 처리한다.
-    - **실소장 청구기호 동기화**: `book_library_info`에 실제로 수집된 실존 청구기호가 존재할 때만, 판교도서관 청구기호(1순위) 또는 최초 발견된 연동 도서관의 실존 청구기호(2순위)를 메인 테이블인 `childbook_items.pangyo_callno`에 동기화(Upsert)한다.
 42. **큐레이션 건강검진(check_curation_health.py) 실시간 필터 일치화**:
-    - `backend/scripts/check_curation_health.py`의 수량 집계 로직은 프론트엔드/백엔드 실제 도서 목록 쿼리와 100% 동일하게 `pangyo_callno IS NOT NULL` 및 `pangyo_callno != '없음'` 조건을 필수로 포함하여 False Positive(실제 목록에서 0건인데 건강검진에서는 통과로 오판하는 현상)를 원천 차단한다.
+    - `backend/scripts/check_curation_health.py`의 수량 집계 로직은 프론트엔드/백엔드 실제 도서 목록 쿼리와 100% 동일하게 `is_hidden` 및 유효 표지 이미지(`image_url`) 조건만 사용한다. 도서관 소장 여부는 실시간 API로 판단하므로 `pangyo_callno` 조건은 포함하지 않는다.
 43. **Vercel Preview 브랜치 ISR 캐시 트러블슈팅 규칙**:
     - Vercel의 ISR 캐시는 배포 단위가 아닌 프로젝트+브랜치 단위로 관리되므로, 이전 배포의 잘못된 404/에러 캐시가 남아있는 경우 새 배포 후에도 계속 404가 서빙될 수 있다.
     - 이를 해결하기 위해 Vercel 대시보드 Redeploy 시에는 반드시 **'Use existing Build Cache' 체크박스를 해제**하고 재배포하거나 온디맨드 revalidate API를 호출해야 하며, 테스트 시에는 영구 불변 해시 URL이 아닌 최신 브랜치 대표 도메인(`kids-library-git-dev-*.vercel.app`)을 기준으로 상태를 검증한다.

@@ -26,7 +26,7 @@ AGE_VALUES = {
 }
 
 SPECIAL_CURATION_PARAMS = {
-    "caldecott", "winter-vacation", "겨울방학", "summer-vacation", "여름방학",
+    "caldecott", "winter-vacation", "겨울방학", "겨울방학2026", "summer-vacation", "여름방학",
     "여름방학2026", "research-council", "어린이도서연구회", "textbook", "교과서수록",
 }
 

@@ -72,7 +72,6 @@ def _count_curation_books(tag: str) -> int:
     try:
         query = supabase.table("childbook_items").select("id", count="exact")
         query = query.or_("is_hidden.is.null,is_hidden.eq.false")
-        query = query.not_.is_("pangyo_callno", "null").neq("pangyo_callno", "없음")
         query = query.not_.is_("image_url", "null").neq("image_url", "")
 
         if tag_clean in SPECIAL_ILIKE_TAGS:

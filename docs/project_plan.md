@@ -187,9 +187,9 @@
 - `GET /api/books/badges/list`: 범용 10종 공감 뱃지 마스터 목록 조회
 
 ### 7-4. 회원 및 인증 (`/api/auth`)
-- `GET /api/auth/me`: 내 프로필 조회 (닉네임, 선호 연령대 등)
+- `GET /api/auth/me`: 내 프로필 조회 (닉네임, 선호 도서관, 선호 연령대 등)
 - `GET /api/auth/check-nickname`: 닉네임 중복 여부 확인
-- `PATCH /api/auth/me`: 프로필 수정 (닉네임, `preferred_child_age` 등)
+- `PATCH /api/auth/me`: 프로필 수정 (닉네임, `preferred_library`, `preferred_child_age` 등)
 - `POST /api/auth/me/agreements`: 약관 및 마케팅 동의 저장
 - `DELETE /api/auth/me`: 회원 탈퇴 처리
 
@@ -236,6 +236,7 @@
    - `book_id` (FK → `childbook_items`), `library_name`, `callno` (도서관별 청구기호 단일 소스)
 3. **`members`** (회원 프로필 — `auth.users` 트리거 자동 생성)
    - `id` (UUID, PK), `email`, `nickname` (자동 생성 및 UNIQUE), `profile_image_url`, `provider` (`kakao`/`google`), `provider_id`
+   - `preferred_library` (`"도서관명 (6자리기관코드)"` 또는 `NULL` — `LibraryContext` 및 `/api/auth/me` 양방향 동기화)
    - `preferred_child_age` (`0-3`, `4-7`, `8-12`, `13+` 또는 `NULL`)
    - `agreed_to_terms`, `agreed_to_privacy`, `agreed_to_marketing`, `created_at`, `updated_at`
 4. **`wishlists`** (내 책장 찜 목록)

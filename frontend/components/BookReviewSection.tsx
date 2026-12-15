@@ -434,7 +434,7 @@ export default function BookReviewSection({ bookId, bookTitle }: BookReviewSecti
       {/* ── 섹션 헤더 ── */}
       <div className="flex items-center justify-between mb-5">
         <div className="flex items-center gap-2">
-          <h3 className="text-lg font-black text-gray-900">
+          <h3 className="text-lg font-bold text-gray-900">
             리뷰
           </h3>
           {reviewCount > 0 && (
@@ -449,7 +449,7 @@ export default function BookReviewSection({ bookId, bookTitle }: BookReviewSecti
           {/* 상단: 평균 별점 & 평가 개수 (좌우 수평 균형 정렬) */}
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5">
-              <span className="text-3xl font-black text-gray-900 leading-none">
+              <span className="text-3xl font-bold text-gray-900 leading-none">
                 {avgRating?.toFixed(1)}
               </span>
               <StarRating rating={avgRating || 0} size={18} />
@@ -528,7 +528,7 @@ export default function BookReviewSection({ bookId, bookTitle }: BookReviewSecti
               <X className="w-5 h-5" />
             </button>
             <div className="flex flex-col gap-3 mb-5 mt-1">
-              <h4 className="text-[18px] font-black text-gray-900">로그인 후 리뷰를 남겨주세요</h4>
+              <h4 className="text-[18px] font-bold text-gray-900">로그인 후 리뷰를 남겨주세요</h4>
               <p className="text-[14px] text-gray-500 leading-relaxed">
                 내가 남긴 리뷰를 나중에 수정하거나 삭제하려면 로그인이 필요해요.
               </p>
@@ -550,7 +550,7 @@ export default function BookReviewSection({ bookId, bookTitle }: BookReviewSecti
           <div className="bg-white rounded-[24px] shadow-2xl max-w-[440px] w-full max-h-[90vh] overflow-y-auto p-6 relative animate-in zoom-in-95 duration-200">
             {/* 상단 닫기 */}
             <div className="flex items-center justify-between mb-4 border-b border-gray-100 pb-3">
-              <h4 className="text-lg font-black text-gray-900">{isEditingExisting ? '리뷰 수정' : '리뷰 작성'}</h4>
+              <h4 className="text-lg font-bold text-gray-900">{isEditingExisting ? '리뷰 수정' : '리뷰 작성'}</h4>
               <button
                 onClick={resetForm}
                 className="p-1 text-gray-400 hover:text-gray-600 rounded-full transition-colors"
@@ -563,7 +563,7 @@ export default function BookReviewSection({ bookId, bookTitle }: BookReviewSecti
             {/* 도서 정보 및 별점 피드백 */}
             <div className="text-center my-3">
               <p className="text-sm font-bold text-gray-500 mb-1 truncate px-4">{bookTitle}</p>
-              <div className="text-xl font-black text-gray-900 mb-2">
+              <div className="text-xl font-bold text-gray-900 mb-2">
                 {getRatingLabel(rating)}
               </div>
               <div className="flex justify-center py-1">
@@ -586,7 +586,7 @@ export default function BookReviewSection({ bookId, bookTitle }: BookReviewSecti
                   const catBadges = BADGES.filter((b) => b.category === cat)
                   return (
                     <div key={cat} className="bg-white rounded-2xl p-3 border border-gray-100">
-                      <h5 className="text-xs sm:text-sm font-black text-gray-800 mb-2 px-0.5">
+                      <h5 className="text-xs sm:text-sm font-bold text-gray-800 mb-2 px-0.5">
                         {cat}
                       </h5>
                       <div className="flex flex-col gap-1.5">
@@ -681,7 +681,7 @@ export default function BookReviewSection({ bookId, bookTitle }: BookReviewSecti
       {deletingReviewId && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-200">
           <div className="bg-white rounded-[24px] shadow-2xl max-w-[340px] w-full p-6 animate-in zoom-in-95 duration-200">
-            <h4 className="text-[18px] font-black text-gray-900 mb-2">리뷰를 삭제할까요?</h4>
+            <h4 className="text-[18px] font-bold text-gray-900 mb-2">리뷰를 삭제할까요?</h4>
             <p className="text-[14px] text-gray-500 mb-5">삭제한 리뷰는 복구할 수 없어요.</p>
             <div className="flex gap-2">
               <button

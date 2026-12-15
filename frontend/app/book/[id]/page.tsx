@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation'
 import BookDetailClient from './BookDetailClient'
 import { getHighResImageUrl } from '@/lib/utils/image'
 import { createClient } from '@/lib/supabase'
-import { getBooksByTag, getBooksByTopicTag, getTextbookBooks, getPopularBooksByAge, getBooksByAuthor } from '@/lib/home-api'
+import { getBooksByTag, getBooksByTopicTag, getTextbookBooks, getWinterBooks, getSummerBooks, getResearchCouncilBooks, getPopularBooksByAge, getBooksByAuthor } from '@/lib/home-api'
 import { getAgeGroupKey } from '@/lib/utils/age'
 import { getPrimaryCurationTag, getTopicCurationTag, extractGradeTag, isSpecialTag } from '@/lib/utils/curation-filter'
 
@@ -85,6 +85,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
         const isCaldecott = book.curation_tag?.split(',').includes('caldecott') || book.curation_tag === 'caldecott'
         const isTextbook = book.curation_tag?.includes('교과서수록') || book.curation_tag?.includes('textbook')
+        const isWinter2026 = book.curation_tag?.includes('겨울방학2026')
 
         let title = `${book.title} | 내 주변 도서관 책 검색 & 실시간 대출 상태`
         let description = `[도서관 헛걸음 방지] "${book.title}"${book.age ? ` (${book.age} 추천)` : ''} 도서의 내 주변 도서관 책 검색, 실시간 대출 가능 상태와 청구기호 확인까지 책자리에서 3초 만에 조회하세요.`
@@ -95,11 +96,15 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
         } else if (isTextbook) {
             title = `[초등 교과서 수록] ${book.title} | 내 주변 도서관 책 검색 & 실시간 대출`
             description = `[초등 교과서 수록도서] 초등학교 국어 교과서에 실린 "${book.title}"${book.age ? ` (${book.age} 추천)` : ''}. 내 주변 도서관 실시간 대출 가능 상태와 청구기호를 책자리에서 3초 만에 확인하세요.`
+        } else if (isWinter2026) {
+            title = `[2026 겨울방학 권장도서] ${book.title} | 주변 도서관 책 검색 & 실시간 대출`
+            description = `[서울시교육청 2026 겨울방학 권장도서] "${book.title}" 도서의 줄거리와 추천 연령, 내 주변 도서관 실시간 대출 가능 상태와 청구기호를 책자리에서 3초 만에 확인하세요.`
         }
         
         const caldecottKeywords = isCaldecott ? '칼데콧 수상작, Caldecott Medal, 그림책 노벨상, ' : ''
         const textbookKeywords = isTextbook ? '초등 교과서 수록도서, 교과서 수록 도서, 초등 국어 교과서, 초등 필독서, ' : ''
-        const keywords = `주변 도서관 책 검색, ${caldecottKeywords}${textbookKeywords}${book.title}, ${book.author}, 어린이 도서 추천, ${book.category || '그림책'}, ${book.age || ''} 추천도서, 책자리, 도서관 대출 확인, 어린이 도서관`
+        const winterKeywords = isWinter2026 ? '2026 겨울방학 추천도서, 겨울방학 권장도서, 서울시교육청 권장도서, ' : ''
+        const keywords = `주변 도서관 책 검색, ${caldecottKeywords}${textbookKeywords}${winterKeywords}${book.title}, ${book.author}, 어린이 도서 추천, ${book.category || '그림책'}, ${book.age || ''} 추천도서, 책자리, 도서관 대출 확인, 어린이 도서관`
 
         const fullTitle = `${title} | 책자리`
 
@@ -170,6 +175,15 @@ export default async function BookDetailPage({ params }: Props) {
             if (!primaryTag) return Promise.resolve([])
             if (primaryTag === '교과서수록') {
                 return getTextbookBooks(gradeTag || undefined, 8)
+            }
+            if (primaryTag === '겨울방학2026') {
+                return getWinterBooks(8)
+            }
+            if (primaryTag === '여름방학2026') {
+                return getSummerBooks(8)
+            }
+            if (primaryTag === '어린이도서연구회') {
+                return getResearchCouncilBooks(8)
             }
             if (isSpecialTag(primaryTag)) {
                 return getBooksByTag(primaryTag, 8)

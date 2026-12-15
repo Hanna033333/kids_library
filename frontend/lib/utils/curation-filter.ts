@@ -9,7 +9,10 @@
 export const CURATION_TAG_MAPPING: Record<string, string> = {
   '겨울방학': '겨울방학2026',       // Backward compatibility
   'winter-vacation': '겨울방학2026',
+  '겨울방학2026': '겨울방학2026',
   'summer-vacation': '여름방학2026',
+  '여름방학': '여름방학2026',
+  '여름방학2026': '여름방학2026',
   '어린이도서연구회': '어린이도서연구회', // Backward compatibility
   'research-council': '어린이도서연구회',
   '교과서수록': '교과서수록',
@@ -21,7 +24,7 @@ export const SPECIAL_CURATION_TAGS = ['겨울방학2026', '여름방학2026', '�
 
 /** 특별 큐레이션으로 분류되는 URL 파라미터 값 목록 (정렬 기본값 결정 시 사용) */
 export const SPECIAL_CURATION_PARAMS = [
-  'caldecott', 'winter-vacation', '겨울방학', 'summer-vacation', '여름방학', '여름방학2026', 'research-council', '어린이도서연구회', 'textbook', '교과서수록'
+  'caldecott', 'winter-vacation', '겨울방학', '겨울방학2026', 'summer-vacation', '여름방학', '여름방학2026', 'research-council', '어린이도서연구회', 'textbook', '교과서수록'
 ] as const
 
 /**
@@ -80,6 +83,21 @@ export function isSummerCurationActive(targetDate: Date = new Date()): boolean {
   const dateStr = `${yyyy}-${mm}-${dd}`
 
   return dateStr <= '2026-08-20'
+}
+
+/**
+ * 2026 겨울방학 추천도서 홈 최상단 고정 노출 여부 확인 (2026-12-15 ~ 2027-02-28)
+ * KST 기준 2026년 12월 15일부터 2027년 2월 말일(2/28)까지만 true 반환
+ */
+export function isWinterVacationCurationActive(targetDate: Date = new Date()): boolean {
+  const utc = targetDate.getTime() + (targetDate.getTimezoneOffset() * 60 * 1000)
+  const kst = new Date(utc + (9 * 60 * 60 * 1000))
+  const yyyy = kst.getFullYear()
+  const mm = String(kst.getMonth() + 1).padStart(2, '0')
+  const dd = String(kst.getDate()).padStart(2, '0')
+  const dateStr = `${yyyy}-${mm}-${dd}`
+
+  return dateStr >= '2026-12-15' && dateStr <= '2027-02-28'
 }
 
 /**
@@ -199,6 +217,32 @@ export function extractGradeTag(raw: string | null | undefined): string | null {
   const tags = parseCurationTags(raw)
   const gradeTag = tags.find((t) => isGradeTag(t))
   return gradeTag ?? null
+}
+
+/**
+ * curation_tag 문자열 내 학년 태그를 UI 뱃지용 라벨로 변환합니다.
+ * 연속된 두 학년(예: 초등1학년+초등2학년)이 함께 있으면 '초등 1~2학년'으로 묶어 표시하고,
+ * 단일 학년이면 '초등 N학년'으로 반환합니다.
+ */
+export function formatGradeBadge(raw: string | null | undefined): string | null {
+  if (!raw) return null
+  const gradeNums = parseCurationTags(raw)
+    .filter((t) => isGradeTag(t))
+    .map((t) => {
+      const m = t.match(/([1-6])학년/)
+      return m ? Number(m[1]) : null
+    })
+    .filter((n): n is number => n !== null)
+
+  const unique = Array.from(new Set(gradeNums)).sort((a, b) => a - b)
+  if (unique.length === 0) return null
+  if (unique.length === 2 && unique[1] - unique[0] === 1) {
+    return `초등 ${unique[0]}~${unique[1]}학년`
+  }
+  if (unique.length >= 2) {
+    return `초등 ${unique[0]}~${unique[unique.length - 1]}학년`
+  }
+  return `초등 ${unique[0]}학년`
 }
 
 /**

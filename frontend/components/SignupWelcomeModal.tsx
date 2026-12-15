@@ -7,6 +7,7 @@ import { supabase } from '@/lib/supabase'
 import { sendGAEvent } from '@/lib/analytics'
 import { useLibrary } from '@/context/LibraryContext'
 import { useAuth } from '@/context/AuthContext'
+import { formatPreferredLibrary } from '@/lib/preferred-library'
 import LibrarySelector from '@/components/LibrarySelector'
 
 const ADJECTIVES = [
@@ -52,7 +53,7 @@ export default function SignupWelcomeModal() {
     const [selectedAge, setSelectedAge] = useState<string>('')
     const [isSaving, setIsSaving] = useState(false)
     const router = useRouter()
-    const { selectedLibrary } = useLibrary()
+    const { selectedLibrary, selectedLibraryCode } = useLibrary()
     const { preferredChildAge, updatePreferredChildAge } = useAuth()
 
     useEffect(() => {
@@ -190,6 +191,9 @@ export default function SignupWelcomeModal() {
                     body: JSON.stringify({
                         nickname: nickname.trim(),
                         preferred_child_age: selectedAge || null,
+                        ...(selectedLibrary
+                            ? { preferred_library: formatPreferredLibrary(selectedLibrary, selectedLibraryCode) }
+                            : {}),
                     })
                 })
                 if (res.status === 409) {
