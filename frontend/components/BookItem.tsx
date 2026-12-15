@@ -8,7 +8,7 @@ import { useLibrary } from "@/context/LibraryContext";
 import { sendGAEvent } from "@/lib/analytics";
 import { getOptimizedImageUrl } from "@/lib/utils/image";
 import { useAuth } from "@/context/AuthContext";
-import { parseCurationTags, formatCurationTag, isGradeTag } from "@/lib/utils/curation-filter";
+import { parseCurationTags, formatCurationTag, formatGradeBadge, isGradeTag } from "@/lib/utils/curation-filter";
 
 interface BookItemProps {
   book: Book;
@@ -50,10 +50,10 @@ export default function BookItem({ book, loanStatus, showLibraryInfo = false, pr
     }
   };
 
-  // 1. 이미지 위 메타 뱃지 (구체적인 학년 태그가 있으면 학년으로, 없으면 연령 라벨)
+  // 1. 이미지 위 메타 뱃지 (구체적인 학년 태그가 있으면 학년(또는 학년군)으로, 없으면 연령 라벨)
   const rawCurationTags = parseCurationTags(book.curation_tag);
-  const gradeTag = rawCurationTags.find((t) => isGradeTag(t));
-  const displayBadge = gradeTag ? formatCurationTag(gradeTag) : getAgeDisplayLabel(book.age);
+  const gradeBadgeLabel = formatGradeBadge(book.curation_tag);
+  const displayBadge = gradeBadgeLabel || getAgeDisplayLabel(book.age);
 
   // Normalize loan status (전국 도서관 On-Demand 실시간 결과 반영, 로그인 유저 전용)
   const normalizedStatus = (() => {

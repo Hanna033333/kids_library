@@ -13,6 +13,7 @@ import {
     parseGoogleOAuthCallback,
     clearGoogleOAuthStorage,
 } from '@/lib/google-oauth'
+import { parsePreferredLibrary } from '@/lib/preferred-library'
 
 const ADJECTIVES = [
     '지혜로운', '따스한', '포근한', '정겨운', '행복한', '다정한', '꿈꾸는', '다독이는', '슬기로운', '다복한', 
@@ -159,12 +160,24 @@ function AuthCallbackContent() {
 
             sendGAEvent('login_success', { method: provider || 'unknown' })
 
-            // 기존 회원 여부 확인
+            // 기존 회원 여부 및 DB 선호 도서관 확인
             const { data: member, error: memberError } = await supabase
                 .from('members')
-                .select('id, nickname')
+                .select('id, nickname, preferred_library')
                 .eq('id', user.id)
                 .single()
+
+            if (member?.preferred_library) {
+                const parsedLib = parsePreferredLibrary(member.preferred_library)
+                if (parsedLib.name) {
+                    localStorage.setItem('preferred_library', parsedLib.name)
+                    if (parsedLib.code) {
+                        localStorage.setItem('preferred_library_code', parsedLib.code)
+                    } else {
+                        localStorage.removeItem('preferred_library_code')
+                    }
+                }
+            }
 
             if (memberError && memberError.code !== 'PGRST116') {
                 console.error('Error fetching member:', memberError)

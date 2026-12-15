@@ -8,7 +8,9 @@ import { Button } from '@/components/ui/Button'
 import { PageLoader } from '@/components/ui/PageLoader'
 import { sendGAEvent } from '@/lib/analytics'
 import { reportBlockingError } from '@/lib/alert'
-import { startGoogleOAuthFlow, clearGoogleOAuthStorage } from '@/lib/google-oauth'
+import { startGoogleOAuthFlow, clearGoogleOAuthStorage, shouldUseDirectGoogleOAuth } from '@/lib/google-oauth'
+import { preloadGoogleOneTapScript } from '@/lib/google-one-tap'
+import { detectInAppBrowser, sanitizeReturnUrl, sanitizePendingAction } from '@/lib/inapp-browser'
 import BackButton from '@/components/BackButton'
 import { useAuth } from '@/context/AuthContext'
 
@@ -23,6 +25,7 @@ export default function AuthClient() {
     const supabase = createClient()
     const { user, isLoading: authLoading } = useAuth()
     const hasTriggeredRef = useRef(false)
+    const hasRestoredBridgeRef = useRef(false)
 
     // Preview 및 개발 환경에서 QA 버튼 노출 여부 체크
     useEffect(() => {
@@ -36,6 +39,13 @@ export default function AuthClient() {
         if (isDev || isQaAllowed || isVercelPreview || isNonProdDomain) {
             setShowQaBtn(true)
         }
+    }, [])
+
+    // 일반 브라우저에서 진입 시 Google One Tap 스크립트만 백그라운드 프리로드 (바텀팝업은 Google 버튼 클릭 시에만 노출)
+    useEffect(() => {
+        if (detectInAppBrowser(navigator.userAgent).isInApp) return
+        if (!shouldUseDirectGoogleOAuth(window.location.hostname)) return
+        preloadGoogleOneTapScript().catch(() => {})
     }, [])
 
     // BFCache (뒤로가기 페이지 복원) 대응: 스피너 상태 초기화 및 oauth_in_progress 정리
@@ -53,6 +63,19 @@ export default function AuthClient() {
 
     useEffect(() => {
         if (authLoading) return
+
+        // 인앱 → 외부 브라우저 브릿지로 넘어온 경우: 원래 보던 페이지·대기 액션을 검증 후 1회 복원
+        // (외부 브라우저에 이미 로그인되어 있어도 보던 페이지로 복귀되도록 로그인 상태 확인보다 먼저 수행)
+        if (!hasRestoredBridgeRef.current) {
+            hasRestoredBridgeRef.current = true
+            const bridgedReturnUrl = searchParams.get('returnUrl')
+            if (bridgedReturnUrl) {
+                const safeReturnUrl = sanitizeReturnUrl(bridgedReturnUrl)
+                if (safeReturnUrl !== '/') sessionStorage.setItem('returnUrl', safeReturnUrl)
+            }
+            const safePendingAction = sanitizePendingAction(searchParams.get('pendingAction'))
+            if (safePendingAction) sessionStorage.setItem('pendingAction', safePendingAction)
+        }
 
         // 이미 로그인된 사용자가 가입/로그인 페이지로 들어왔거나 뒤로가기로 접근한 경우
         if (user) {
@@ -96,6 +119,7 @@ export default function AuthClient() {
         const autoProvider = searchParams.get('provider')
         if (autoProvider && !hasTriggeredRef.current) {
             hasTriggeredRef.current = true
+
             if (autoProvider === 'kakao') {
                 handleKakaoLogin()
             } else if (autoProvider === 'google') {
@@ -133,7 +157,16 @@ export default function AuthClient() {
         sendGAEvent('login_attempt', { method: 'google' })
         localStorage.setItem('last_login_provider', 'google')
         try {
-            await startGoogleOAuthFlow(supabase)
+            const result = await startGoogleOAuthFlow(supabase)
+            if (result.outcome === 'dismissed') {
+                // 유저가 One Tap 바텀팝업을 직접 닫음 → 버튼 선택 상태로 복귀
+                sessionStorage.removeItem('oauth_in_progress')
+                setIsLoading(false)
+            } else if (result.outcome === 'external_browser_launched') {
+                // 외부 브라우저로 넘어간 뒤 인앱 탭이 먹통으로 남지 않도록 로딩 해제
+                sessionStorage.removeItem('oauth_in_progress')
+                setTimeout(() => setIsLoading(false), 1500)
+            }
         } catch (err: any) {
             reportBlockingError('auth_oauth_failed', `google:${err?.status || err?.name || 'error'}`)
             sessionStorage.removeItem('oauth_in_progress')

@@ -1,12 +1,12 @@
 import { Metadata } from 'next'
 import HomePageClient from '@/components/HomePageClient'
-import { getResearchCouncilBooks, getBooksByTag, getSummerBooks, getTextbookBooks } from '@/lib/home-api'
+import { getResearchCouncilBooks, getBooksByTag, getSummerBooks, getAllWinterBooks, getTextbookBooks } from '@/lib/home-api'
 import { getCaldecottBooks } from '@/lib/caldecott-api'
 import { createClient } from '@/lib/supabase'
 import { ALL_TAXONOMY, CurationTag } from '@/lib/constants/taxonomy'
 import weeklySchedule from '../shared/weekly_schedule.json'
 
-import { isSummerCurationActive, isChristmasCurationActive, isNewYearCurationActive } from '@/lib/utils/curation-filter'
+import { isSummerCurationActive, isWinterVacationCurationActive, isChristmasCurationActive, isNewYearCurationActive } from '@/lib/utils/curation-filter'
 
 export const revalidate = 3600; // 1시간 주기 ISR 캐시 활성화
 
@@ -95,10 +95,11 @@ export default async function HomePage() {
 
   // 서버 사이드 병렬 데이터 페칭 (홈 화면에서는 도서관 소장 정보 조인을 생략하여 TTFB 단축)
   // 클라이언트에서 유저의 선호 연령대에 맞춰 우선 재정렬할 수 있도록 서가별로 14권씩 페칭합니다.
-  const [researchBooks, caldecottBooks, summerBooks, textbookBooks, themeBooks, ...dynamicBooks] = await Promise.all([
+  const [researchBooks, caldecottBooks, summerBooks, winterBooks, textbookBooks, themeBooks, ...dynamicBooks] = await Promise.all([
     getResearchCouncilBooks(14, supabase, false, true),
     getCaldecottBooks(supabase, false, true),
-    isSummerCurationActive() ? getSummerBooks(14, supabase, false, true) : Promise.resolve([]),
+    isSummerCurationActive(now) ? getSummerBooks(14, supabase, false, true) : Promise.resolve([]),
+    isWinterVacationCurationActive(now) ? getAllWinterBooks(supabase, false, true) : Promise.resolve([]),
     getTextbookBooks(undefined, 6, supabase, false, true),
     getBooksByTag('환경보호', 14, supabase, false, true),
     ...selectedTags.map(t => getBooksByTag(t.tag, 14, supabase, false, true))
@@ -159,6 +160,7 @@ export default async function HomePage() {
         initialCaldecottBooks={caldecottBooks.slice(0, 7)}
         initialResearchBooks={researchBooks}
         initialSummerBooks={summerBooks}
+        initialWinterBooks={winterBooks}
         initialTextbookBooks={textbookBooks}
         initialThemeBooks={themeBooks}
         dynamicCurations={dynamicCurations}

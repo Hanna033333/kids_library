@@ -36,6 +36,8 @@ export const MARKETING_HOOKS: Record<string, string> = {
   'research-council': '독서 전문가 100인의 엄선작',
   '여름방학2026': '문해력 키우는 방학 필독서',
   'summer-vacation': '문해력 키우는 방학 필독서',
+  '겨울방학2026': '서울시교육청 겨울방학 권장도서',
+  'winter-vacation': '서울시교육청 겨울방학 권장도서',
   '교과서수록': '어휘력 쑥쑥 초등 교과서 수록',
   'textbook': '어휘력 쑥쑥 초등 교과서 수록',
 
@@ -141,10 +143,20 @@ const NON_TAXONOMY_SPECIALS: UnifiedCurationItem[] = [
   },
 ];
 
-// ALL_TAXONOMY 중 특별 기획으로 분류할 slug 목록 (교과서수록 1위, 여름방학 3위)
-const SPECIAL_TAXONOMY_SLUGS = ['textbook', 'summer-vacation'];
+// ALL_TAXONOMY 중 특별 기획으로 분류할 slug 목록 (교과서수록, 겨울방학, 여름방학)
+const SPECIAL_TAXONOMY_SLUGS = ['textbook', 'winter-vacation', 'summer-vacation'];
 
 export const SPECIAL_CURATIONS: UnifiedCurationItem[] = [
+  // 0. 겨울방학 권장도서
+  ...ALL_TAXONOMY.filter(item => item.slug === 'winter-vacation').map((item): UnifiedCurationItem => ({
+    id: `special-${item.slug}`,
+    subtitle: item.subtitle,
+    title: item.title,
+    marketingTitle: MARKETING_HOOKS[item.tag] || MARKETING_HOOKS[item.slug] || item.title,
+    tag: item.tag,
+    slug: item.slug,
+    category: 'special',
+  })),
   // 1. 교과서수록 (특수 기획 1위)
   ...ALL_TAXONOMY.filter(item => item.slug === 'textbook').map((item): UnifiedCurationItem => ({
     id: `special-${item.slug}`,
@@ -356,7 +368,7 @@ export const SITUATION_PRESCRIPTIONS: SituationPrescription[] = [
     name: '교과서·수상작',
     title: '전문가와 교과서가 검증한 필독서',
     description: '교과서 수록도서와 검증된 추천 필독서예요.',
-    tags: ['교과서수록', '칼데콧', '여름방학2026', '어린이도서연구회'],
+    tags: ['겨울방학2026', '교과서수록', '칼데콧', '여름방학2026', '어린이도서연구회'],
   },
   {
     id: 'social',

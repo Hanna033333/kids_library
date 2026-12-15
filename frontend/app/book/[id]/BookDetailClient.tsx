@@ -37,7 +37,7 @@ import { getOptimizedImageUrl } from '@/lib/utils/image'
 import UserAvatar from '@/components/UserAvatar'
 import BookPreviewModal from '@/components/BookPreviewModal'
 import { cleanAuthorName } from '@/lib/home-api'
-import { parseCurationTags, getPrimaryCurationTag, getTopicCurationTag, extractGradeTag, formatCurationTag, isGradeTag } from '@/lib/utils/curation-filter'
+import { parseCurationTags, getPrimaryCurationTag, getTopicCurationTag, extractGradeTag, formatCurationTag, formatGradeBadge, isGradeTag } from '@/lib/utils/curation-filter'
 import { getAgeGroupKey } from '@/lib/utils/age'
 import { getCurationMoreLink } from '@/lib/utils/curation-link'
 
@@ -68,7 +68,7 @@ export default function BookDetailClient({
         initialBook.image_url ? getOptimizedImageUrl(initialBook.image_url, 'detail') : null
     )
     const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false)
-    const { selectedLibrary, selectedLibraryCode } = useLibrary()
+    const { selectedLibrary, selectedLibraryCode, isLibrarySynced = true } = useLibrary()
     // 미로그인 상태에서는 도서관 대출 상태/청구기호를 노출하지 않고, 로그인 후 확인 CTA를 노출한다
     const effectiveLibrary: LibraryName | null = isAuthLoading
         ? selectedLibrary
@@ -90,12 +90,19 @@ export default function BookDetailClient({
         const nonGradeCurationTags = rawCurationTags.filter((t) => !isGradeTag(t));
 
         // 1. 메타 태그 슬롯 (1개: 학년 태그 우선, 학년 태그 존재 시 연령 태그 배제)
+        const isTextbookBook = rawCurationTags.includes('교과서수록') || rawCurationTags.includes('textbook');
+        const isWinterBook = rawCurationTags.includes('겨울방학2026') || rawCurationTags.includes('겨울방학');
+        const gradeBadgeText = formatGradeBadge(book.curation_tag);
         const metaTag = gradeTag
             ? {
                 type: 'grade' as const,
                 rawTag: gradeTag,
-                text: formatCurationTag(gradeTag),
-                href: getCurationMoreLink({ curation: '교과서수록', tag: gradeTag }),
+                text: gradeBadgeText || formatCurationTag(gradeTag),
+                href: isTextbookBook
+                    ? getCurationMoreLink({ curation: '교과서수록', tag: gradeTag })
+                    : isWinterBook
+                        ? getCurationMoreLink({ curation: '겨울방학2026' })
+                        : `/books?tag=${encodeURIComponent(gradeTag)}`,
             }
             : (book.age
                 ? {
@@ -403,7 +410,7 @@ export default function BookDetailClient({
     // Auto-Action: 로그인/가입 후 방금 페이지로 돌아오면 도서관 선택기 오픈 또는 찜하기 자동 실행
     useEffect(() => {
         const userId = user?.id
-        if (!userId || typeof window === 'undefined') return
+        if (!userId || !isLibrarySynced || typeof window === 'undefined') return
 
         const pendingAction = sessionStorage.getItem('pendingAction')
         if (!pendingAction) return
@@ -452,7 +459,7 @@ export default function BookDetailClient({
         }, 600)
         return () => clearTimeout(timer)
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [user?.id, book.id])
+    }, [user?.id, isLibrarySynced, book.id])
 
     const handleShare = async () => {
         const shareData = {
@@ -791,7 +798,7 @@ export default function BookDetailClient({
 
             {/* Book Description Section */}
             <div className="mt-12 max-w-4xl mx-auto px-6">
-                <h3 className="text-lg font-black text-gray-900 mb-4 flex items-center gap-2">
+                <h3 className="text-lg font-bold text-gray-900 mb-4 flex items-center gap-2">
                     도서 소개
                 </h3>
                 <div className="text-gray-600 leading-relaxed text-sm md:text-base font-medium">
@@ -825,10 +832,10 @@ export default function BookDetailClient({
                         <div className="max-w-4xl mx-auto">
                             <div className="flex items-end justify-between mb-6 px-2">
                                 <div className="flex flex-col gap-0.5">
-                                    <span className="text-[12px] font-bold text-gray-500 tracking-tight">
+                                    <span className="text-[12px] font-semibold text-gray-500 tracking-tight">
                                         이 책과 함께 읽으면 좋은
                                     </span>
-                                    <h3 className="text-lg sm:text-xl font-black text-gray-900 tracking-tight leading-tight">
+                                    <h3 className="text-lg sm:text-xl font-bold text-gray-900 tracking-tight leading-tight">
                                         {formatCurationTag(primaryTag) || '추천'} 책 추천 리스트
                                     </h3>
                                 </div>
@@ -868,10 +875,10 @@ export default function BookDetailClient({
                         <div className="max-w-4xl mx-auto">
                             <div className="flex items-end justify-between mb-6 px-2">
                                 <div className="flex flex-col gap-0.5">
-                                    <span className="text-[12px] font-bold text-gray-500 tracking-tight">
+                                    <span className="text-[12px] font-semibold text-gray-500 tracking-tight">
                                         또래 아이들이 많이 보는
                                     </span>
-                                    <h3 className="text-lg sm:text-xl font-black text-gray-900 tracking-tight leading-tight">
+                                    <h3 className="text-lg sm:text-xl font-bold text-gray-900 tracking-tight leading-tight">
                                         {getAgeDisplayLabel(book.age)} 책 추천 리스트
                                     </h3>
                                 </div>
@@ -914,10 +921,10 @@ export default function BookDetailClient({
                         <div className="max-w-4xl mx-auto">
                             <div className="flex items-end justify-between mb-6 px-2">
                                 <div className="flex flex-col gap-0.5">
-                                    <span className="text-[12px] font-bold text-gray-500 tracking-tight">
+                                    <span className="text-[12px] font-semibold text-gray-500 tracking-tight">
                                         이 책과 비슷한 주제의
                                     </span>
-                                    <h3 className="text-lg sm:text-xl font-black text-gray-900 tracking-tight leading-tight">
+                                    <h3 className="text-lg sm:text-xl font-bold text-gray-900 tracking-tight leading-tight">
                                         {formatCurationTag(topicTag) || '주제별'} 책 추천 리스트
                                     </h3>
                                 </div>
@@ -950,10 +957,10 @@ export default function BookDetailClient({
                     <div className="max-w-4xl mx-auto">
                         <div className="flex items-end justify-between mb-6 px-2">
                             <div className="flex flex-col gap-0.5">
-                                <span className="text-[12px] font-bold text-gray-500 tracking-tight">
+                                <span className="text-[12px] font-semibold text-gray-500 tracking-tight">
                                     이 작가의 다른 그림책
                                 </span>
-                                <h3 className="text-lg sm:text-xl font-black text-gray-900 tracking-tight leading-tight">
+                                <h3 className="text-lg sm:text-xl font-bold text-gray-900 tracking-tight leading-tight">
                                     {cleanAuthorName(book.author)} 작가 추천 리스트
                                 </h3>
                             </div>

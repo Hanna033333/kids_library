@@ -22,15 +22,17 @@
 - 저작권(`© 2026 책자리. All rights reserved.`)
 - 링크: `서비스 소개`(`/intro`) | `이용약관`(`/terms`) | `개인정보 처리방침`(`/privacy`) | `고객 문의`(`mailto:contact@checkjari.com`)
 
-### 1-4. 도서관 선택기 (`LibrarySelector`)
+### 1-4. 도서관 선택기 (`LibrarySelector`, `LibraryContext`)
 - **트리거**: 기본 버튼(선택 도서관명 15자 말줄임 또는 `'도서관을 선택해주세요'`) 또는 커스텀 트리거
 - **바텀시트/모달**: 모바일 바텀시트 / 데스크톱 중앙 모달
-  - `availableLibraries` 목록 선택 시 `setSelectedLibrary` 반영 + GA `select_library`
+  - 전국 공공도서관 선택 시 `setSelectedLibrary(name, code)` 반영 (`localStorage` + 로그인 회원은 Supabase `members.preferred_library`에 `"도서관명 (6자리코드)"` 형태로 실시간 DB 동기화) + GA `select_library`
+  - 재로그인·타 브라우저 진입 시 DB `members.preferred_library`에서 자동 복원하며, DB가 비어 있고 `localStorage`에만 기존 선택값이 있는 회원은 첫 진입 시 DB로 자동 백필
   - 하단 `"우리 동네 도서관이 아직 없나요? 도서관 신청하기"` 외부 구글 폼 새 창 링크
 
 ### 1-5. 로그인 유도 & 가입 온보딩 모달
 - **LoginPromptModal**: 비로그인 상태에서 찜하기·도서관 확인 등 클릭 시 노출
   - 카카오 / Google OAuth 시작 (`returnUrl` 자동 저장, 뒤로가기 복귀 시 로딩 해제)
+  - Google 클릭 시 인앱 브라우저(카톡 iOS·Android, Android 스레드 등)는 외부 브라우저로 자동 전환, 일반 브라우저는 One Tap 바텀팝업 → 미노출 시 계정 선택 화면 폴백 (상세: `docs/pages/auth.md`)
 - **SignupWelcomeModal**: 가입 직후(`sessionStorage.showSignupComplete === 'true'`) 전역 노출
   - **닉네임(필수)**: 2~10자 한글/영문/숫자, 공백 자동 제거, 300ms 디바운스 중복 검사
   - **우리 아이 연령대(선택)**: `0~3세`, `4~7세`, `8~12세`, `13세 이상` 토글

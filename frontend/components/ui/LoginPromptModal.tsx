@@ -7,7 +7,9 @@ import { Button } from '@/components/ui/Button';
 import { supabase } from '@/lib/supabase';
 import { sendGAEvent } from '@/lib/analytics';
 import { reportBlockingError } from '@/lib/alert';
-import { startGoogleOAuthFlow, clearGoogleOAuthStorage } from '@/lib/google-oauth';
+import { startGoogleOAuthFlow, clearGoogleOAuthStorage, shouldUseDirectGoogleOAuth } from '@/lib/google-oauth';
+import { preloadGoogleOneTapScript } from '@/lib/google-one-tap';
+import { detectInAppBrowser } from '@/lib/inapp-browser';
 
 interface LoginPromptModalProps {
     isOpen: boolean;
@@ -42,6 +44,14 @@ export default function LoginPromptModal({
         };
     }, []);
 
+    // 일반 브라우저에서 모달이 열리면 Google One Tap 스크립트만 백그라운드 프리로드 (바텀팝업은 Google 버튼 클릭 시에만 노출)
+    useEffect(() => {
+        if (!isOpen || typeof window === 'undefined') return;
+        if (detectInAppBrowser(navigator.userAgent).isInApp) return;
+        if (!shouldUseDirectGoogleOAuth(window.location.hostname)) return;
+        preloadGoogleOneTapScript().catch(() => {});
+    }, [isOpen]);
+
     const handleSocialLogin = async (provider: 'kakao' | 'google') => {
         setIsLoading(true);
         if (typeof window !== 'undefined' && !sessionStorage.getItem('returnUrl')) {
@@ -52,7 +62,14 @@ export default function LoginPromptModal({
 
         try {
             if (provider === 'google') {
-                await startGoogleOAuthFlow(supabase);
+                const result = await startGoogleOAuthFlow(supabase);
+                if (result.outcome === 'dismissed') {
+                    // 유저가 One Tap 바텀팝업을 직접 닫음 → 다시 카카오/구글 선택 가능하도록 복귀
+                    setIsLoading(false);
+                } else if (result.outcome === 'external_browser_launched') {
+                    // 외부 브라우저로 넘어간 뒤 인앱 탭으로 돌아왔을 때 먹통 화면 방지
+                    setTimeout(() => setIsLoading(false), 1500);
+                }
             } else {
                 const { error } = await supabase.auth.signInWithOAuth({
                     provider,

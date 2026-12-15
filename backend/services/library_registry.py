@@ -1,8 +1,11 @@
 """전국 공공도서관 마스터 레지스트리 (메모리 캐싱 + 검색/거리 정렬)"""
 import json
 import math
+import re
 from pathlib import Path
 from typing import Dict, List, Optional
+
+_EMBEDDED_CODE_RE = re.compile(r"^(.+?)\s*(?:\((\d{5,})\)|\|(\d{5,}))$")
 
 DATA_PATH = Path(__file__).resolve().parent.parent / "data" / "libraries.json"
 
@@ -68,6 +71,14 @@ def find_library(
 
     if library_name:
         key = library_name.strip()
+        embedded = _EMBEDDED_CODE_RE.match(key)
+        if embedded:
+            emb_name, paren_code, pipe_code = embedded.groups()
+            emb_code = paren_code or pipe_code
+            if emb_code and emb_code in _BY_CODE:
+                return _BY_CODE[emb_code]
+            key = emb_name.strip()
+
         found = _BY_NAME.get(key) or _BY_NAME.get(key.lower())
         if found:
             return found

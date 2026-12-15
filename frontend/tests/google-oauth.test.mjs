@@ -6,6 +6,7 @@ import {
   sha256Hex,
   buildGoogleIdTokenAuthUrl,
   parseGoogleOAuthCallback,
+  startGoogleOAuthFlow,
 } from '@/lib/google-oauth';
 
 describe('google-oauth helper', () => {
@@ -104,5 +105,180 @@ describe('google-oauth helper', () => {
       rawNonce: null,
     });
     expect(kakaoCallback).toEqual({ kind: 'none' });
+  });
+
+  it('launches external browser bridge from KakaoTalk (iOS) and Threads (Android) in-app browsers', async () => {
+    const navigated = [];
+    const session = new Map([
+      ['returnUrl', '/collections/curation/caldecott'],
+      ['pendingAction', 'open_library_selector'],
+    ]);
+    const mockSupabase = { auth: {} };
+
+    const kakaoRes = await startGoogleOAuthFlow(mockSupabase, {
+      userAgent:
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) Mobile/15E148 KAKAOTALK 11.0.5',
+      hostname: 'checkjari.com',
+      origin: 'https://checkjari.com',
+      currentPathWithQuery: '/collections/curation/caldecott',
+      hasCryptoSubtle: true,
+      getSessionItem: (k) => session.get(k) ?? null,
+      setSessionItem: (k, v) => session.set(k, v),
+      navigate: (url) => navigated.push(url),
+    });
+
+    expect(kakaoRes).toEqual({ outcome: 'external_browser_launched' });
+    expect(navigated[0]).toContain('kakaotalk://web/openExternal?url=');
+    expect(decodeURIComponent(navigated[0])).toContain(
+      'https://checkjari.com/auth?provider=google&returnUrl=%2Fcollections%2Fcuration%2Fcaldecott&pendingAction=open_library_selector'
+    );
+
+    const threadsAndroidRes = await startGoogleOAuthFlow(mockSupabase, {
+      userAgent:
+        'Mozilla/5.0 (Linux; Android 14; SM-S918N; wv) Chrome/130.0.0.0 Mobile Safari/537.36 Barcelona 356.0.0.38.95 Android',
+      hostname: 'checkjari.com',
+      origin: 'https://checkjari.com',
+      currentPathWithQuery: '/book/10288',
+      hasCryptoSubtle: true,
+      getSessionItem: () => null,
+      setSessionItem: () => {},
+      navigate: (url) => navigated.push(url),
+    });
+
+    expect(threadsAndroidRes).toEqual({ outcome: 'external_browser_launched' });
+    expect(navigated[1]).toContain('intent://checkjari.com/auth?provider=google&returnUrl=%2Fbook%2F10288#Intent;scheme=https;package=com.android.chrome;');
+  });
+
+  it('uses Google One Tap in standard browsers and routes through /auth/callback on credential', async () => {
+    const replaced = [];
+    const signInCalls = [];
+    const mockSupabase = {
+      auth: {
+        signInWithIdToken: async (payload) => {
+          signInCalls.push(payload);
+          return { data: { session: { user: { id: 'u1' } } }, error: null };
+        },
+      },
+    };
+
+    const res = await startGoogleOAuthFlow(mockSupabase, {
+      userAgent:
+        'Mozilla/5.0 (Linux; Android 14; SM-S928N) Chrome/130.0.0.0 Mobile Safari/537.36',
+      hostname: 'checkjari.com',
+      origin: 'https://checkjari.com',
+      hasCryptoSubtle: true,
+      navigate: () => {},
+      replaceUrl: (url) => replaced.push(url),
+      requestOneTap: async () => ({
+        status: 'credential',
+        idToken: 'eyJ.mock.onetap',
+        rawNonce: 'raw-nonce-xyz',
+      }),
+    });
+
+    expect(res).toEqual({ outcome: 'redirected' });
+    expect(signInCalls).toEqual([
+      {
+        provider: 'google',
+        token: 'eyJ.mock.onetap',
+        nonce: 'raw-nonce-xyz',
+      },
+    ]);
+    expect(replaced).toEqual(['/auth/callback?step=2']);
+  });
+
+  it('falls back to Google OIDC account chooser redirect when One Tap is unavailable or on iOS Threads in-app', async () => {
+    const navigated = [];
+    const session = new Map();
+    const mockSupabase = { auth: {} };
+
+    // 1) Normal browser where One Tap is unavailable (cooldown / not signed in)
+    const fallbackRes = await startGoogleOAuthFlow(mockSupabase, {
+      userAgent:
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) Version/18.1 Mobile/15E148 Safari/604.1',
+      hostname: 'checkjari.com',
+      origin: 'https://checkjari.com',
+      hasCryptoSubtle: true,
+      getSessionItem: (k) => session.get(k) ?? null,
+      setSessionItem: (k, v) => session.set(k, v),
+      navigate: (url) => navigated.push(url),
+      requestOneTap: async () => ({ status: 'unavailable', reason: 'not_displayed' }),
+    });
+
+    expect(fallbackRes).toEqual({ outcome: 'redirected' });
+    expect(navigated[0]).toContain('https://accounts.google.com/o/oauth2/v2/auth?');
+
+    // 2) iOS Threads in-app skips One Tap and goes straight to direct OIDC
+    let oneTapCalled = false;
+    const iosThreadsRes = await startGoogleOAuthFlow(mockSupabase, {
+      userAgent:
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) Mobile/22B83 Barcelona 356.0.0.38.95',
+      hostname: 'checkjari.com',
+      origin: 'https://checkjari.com',
+      hasCryptoSubtle: true,
+      getSessionItem: (k) => session.get(k) ?? null,
+      setSessionItem: (k, v) => session.set(k, v),
+      navigate: (url) => navigated.push(url),
+      requestOneTap: async () => {
+        oneTapCalled = true;
+        return { status: 'unavailable', reason: 'should_not_run' };
+      },
+    });
+
+    expect(iosThreadsRes).toEqual({ outcome: 'redirected' });
+    expect(oneTapCalled).toBe(false);
+    expect(navigated[1]).toContain('https://accounts.google.com/o/oauth2/v2/auth?');
+  });
+
+  it('returns dismissed when user closes One Tap, and immediately redirects to Account Chooser on next Google click', async () => {
+    const navigated = [];
+    const session = new Map();
+    let oneTapCalls = 0;
+
+    // 1st click: user closes One Tap with X -> stays on modal (no redirect)
+    const firstRes = await startGoogleOAuthFlow(
+      { auth: {} },
+      {
+        userAgent:
+          'Mozilla/5.0 (Linux; Android 14; SM-S928N) Chrome/130.0.0.0 Mobile Safari/537.36',
+        hostname: 'checkjari.com',
+        origin: 'https://checkjari.com',
+        hasCryptoSubtle: true,
+        getSessionItem: (k) => session.get(k) ?? null,
+        setSessionItem: (k, v) => session.set(k, v),
+        navigate: (url) => navigated.push(url),
+        requestOneTap: async () => {
+          oneTapCalls += 1;
+          return { status: 'dismissed' };
+        },
+      }
+    );
+
+    expect(firstRes).toEqual({ outcome: 'dismissed' });
+    expect(navigated).toHaveLength(0);
+    expect(oneTapCalls).toBe(1);
+
+    // 2nd click in same session (after Chrome cooldown is active): skips doomed One Tap wait and redirects in 0ms
+    const secondRes = await startGoogleOAuthFlow(
+      { auth: {} },
+      {
+        userAgent:
+          'Mozilla/5.0 (Linux; Android 14; SM-S928N) Chrome/130.0.0.0 Mobile Safari/537.36',
+        hostname: 'checkjari.com',
+        origin: 'https://checkjari.com',
+        hasCryptoSubtle: true,
+        getSessionItem: (k) => session.get(k) ?? null,
+        setSessionItem: (k, v) => session.set(k, v),
+        navigate: (url) => navigated.push(url),
+        requestOneTap: async () => {
+          oneTapCalls += 1;
+          return { status: 'dismissed' };
+        },
+      }
+    );
+
+    expect(secondRes).toEqual({ outcome: 'redirected' });
+    expect(oneTapCalls).toBe(1); // Did not call suppressed One Tap a 2nd time
+    expect(navigated[0]).toContain('https://accounts.google.com/o/oauth2/v2/auth?');
   });
 });

@@ -16,8 +16,9 @@ import UserAvatar from '@/components/UserAvatar'
 import CurationSection from '@/components/home/CurationSection'
 import TextbookCurationShowcase from '@/components/home/TextbookCurationShowcase'
 import ThemeCurationShowcase from '@/components/home/ThemeCurationShowcase'
+import WinterVacationShowcase from '@/components/home/WinterVacationShowcase'
 import SpotlightBanner from '@/components/home/SpotlightBanner'
-import { isSummerCurationActive } from '@/lib/utils/curation-filter'
+import { isSummerCurationActive, isWinterVacationCurationActive } from '@/lib/utils/curation-filter'
 import { getCurationMoreLink } from '@/lib/utils/curation-link'
 import { sortBooksByAgePreference } from '@/lib/utils/age'
 import latestNotice from '@/shared/latest_notice.json'
@@ -33,6 +34,7 @@ interface HomePageClientProps {
   initialCaldecottBooks?: Book[];
   initialResearchBooks?: Book[];
   initialSummerBooks?: Book[];
+  initialWinterBooks?: Book[];
   initialTextbookBooks?: Book[];
   initialThemeBooks?: Book[];
   dynamicCurations?: DynamicCuration[];
@@ -42,6 +44,7 @@ export default function HomePageClient({
   initialCaldecottBooks = [],
   initialResearchBooks = [],
   initialSummerBooks = [],
+  initialWinterBooks = [],
   initialTextbookBooks = [],
   initialThemeBooks = [],
   dynamicCurations = []
@@ -51,6 +54,9 @@ export default function HomePageClient({
   const [researchBooks, setResearchBooks] = useState<Book[]>(initialResearchBooks)
   const [caldecottBooks] = useState<Book[]>(initialCaldecottBooks)
   const [summerBooks, setSummerBooks] = useState<Book[]>(initialSummerBooks)
+  const showWinterShowcase = isWinterVacationCurationActive() && initialWinterBooks.length >= 7
+  const sectionOffset = showWinterShowcase ? 1 : 0
+  const afterDynamicIdx = sectionOffset + dynamicCurations.length
   const preferredAge = user ? preferredChildAge : null
 
   // 교과서 수록 도서를 제외한 모든 큐레이션 서가에 선호 연령대 우선 맞춤 정렬 적용
@@ -105,15 +111,6 @@ export default function HomePageClient({
     }
   }, [])
 
-  // 겨울방학 추천 도서 로드 (초기 데이터 없으면 로드)
-  /* 
-  useEffect(() => {
-    if (winterBooks.length === 0) {
-      getWinterBooks(7).then(setWinterBooks)
-    }
-  }, []) // winterBooks 의존성 제거
-  */
-
   return (
     <main className="min-h-screen bg-muted-bg">
       <header className="w-full h-14 sm:h-16 bg-white flex items-center justify-center px-6 sticky top-0 z-50 relative">
@@ -166,6 +163,14 @@ export default function HomePageClient({
       {/* 에디터 스포트라이트 롤링 캐러셀 배너 */}
       <SpotlightBanner />
 
+      {/* 0. 2026 겨울방학 추천도서 학년별 탭 쇼케이스 (2026-12-15 ~ 2027-02-28 홈 첫 번째 섹션 고정) */}
+      {showWinterShowcase && (
+        <WinterVacationShowcase
+          initialBooks={initialWinterBooks}
+          bgColor="bg-white"
+        />
+      )}
+
       {/* 1. AI 주간 큐레이션 서가 */}
       {displayedDynamicCurations.map((curation, index) => (
         <CurationSection
@@ -175,20 +180,20 @@ export default function HomePageClient({
           books={curation.books}
           href={getCurationMoreLink({ curation: curation.tag, age: preferredAge })}
           onViewMore={() => sendGAEvent('click_view_more', { section: curation.tag })}
-          bgColor={index % 2 === 0 ? 'bg-white' : 'bg-muted-bg'}
+          bgColor={(index + sectionOffset) % 2 === 0 ? 'bg-white' : 'bg-muted-bg'}
           sectionTag={curation.tag}
         />
       ))}
 
       {/* 2. 50+ 전문 테마 큐레이션 모음 (우리 아이 맞춤 그림책 처방전 쇼케이스) */}
-      <ThemeCurationShowcase 
-        initialBooks={initialThemeBooks} 
+      <ThemeCurationShowcase
+        initialBooks={initialThemeBooks}
         preferredAge={preferredAge}
-        bgColor={displayedDynamicCurations.length % 2 === 0 ? 'bg-white' : 'bg-muted-bg'} 
+        bgColor={afterDynamicIdx % 2 === 0 ? 'bg-white' : 'bg-muted-bg'}
       />
 
       {/* 3. 📖 2022 개정 교과서 수록도서 쇼케이스 (학년별 가로 스크롤 탭) */}
-      <TextbookCurationShowcase initialBooks={initialTextbookBooks} bgColor={displayedDynamicCurations.length % 2 === 0 ? 'bg-muted-bg' : 'bg-white'} />
+      <TextbookCurationShowcase initialBooks={initialTextbookBooks} bgColor={(afterDynamicIdx + 1) % 2 === 0 ? 'bg-white' : 'bg-muted-bg'} />
 
       {/* 4. 칼데콧 수상작 섹션 */}
       <CurationSection
@@ -197,7 +202,7 @@ export default function HomePageClient({
         books={displayedCaldecottBooks}
         href={getCurationMoreLink({ curation: 'caldecott' })}
         onViewMore={() => sendGAEvent('click_view_more', { section: 'caldecott' })}
-        bgColor={displayedDynamicCurations.length % 2 === 0 ? 'bg-white' : 'bg-muted-bg'}
+        bgColor={(afterDynamicIdx + 2) % 2 === 0 ? 'bg-white' : 'bg-muted-bg'}
         sectionTag="caldecott"
       />
 
@@ -221,52 +226,9 @@ export default function HomePageClient({
         books={displayedResearchBooks}
         href={getCurationMoreLink({ curation: 'research-council' })}
         onViewMore={() => sendGAEvent('click_view_more', { section: 'research_council' })}
-        bgColor={displayedDynamicCurations.length % 2 === 0 ? 'bg-muted-bg' : 'bg-white'}
+        bgColor={(afterDynamicIdx + 3) % 2 === 0 ? 'bg-white' : 'bg-muted-bg'}
         sectionTag="어린이도서연구회"
       />
-
-      {/* 겨울방학 추천 섹션 (주석 처리) */}
-      {/* 
-      <section className="py-8 px-4 bg-white">
-        <div className="max-w-[1200px] mx-auto">
-          <div className="flex items-center justify-between mb-1 px-2">
-            <h2 className="text-xl font-bold text-gray-900 flex items-center gap-2">
-              <span>사서 추천 겨울방학 도서</span>
-            </h2>
-            <Link
-              href="/books?curation=winter-vacation"
-              className="text-gray-900 hover:text-gray-600 transition-colors"
-            >
-              <ChevronRight className="w-6 h-6" />
-            </Link>
-          </div>
-
-          <div className="px-2 mb-4">
-            <p className="text-sm text-gray-600">긴 방학, 스마트폰 대신 책과 친해져요</p>
-          </div>
-
-          {winterBooks.length > 0 ? (
-            <div className="overflow-x-auto scrollbar-hide -mx-4 px-4">
-              <div className="flex gap-4 pb-2">
-                {winterBooks.map((book, index) => (
-                  <div key={book.id} className={`flex-shrink-0 w-[160px] sm:w-[180px] ${index === winterBooks.length - 1 ? 'mr-4' : ''}`}>
-                    <BookCard book={book} />
-                  </div>
-                ))}
-              </div>
-            </div>
-          ) : (
-            <div className="h-[280px] flex items-center justify-center">
-              <div className="animate-pulse flex gap-4 overflow-hidden w-full">
-                {[1, 2, 3, 4, 5, 6, 7].map(i => (
-                  <div key={i} className="w-[160px] h-[240px] bg-gray-200 rounded-lg flex-shrink-0" />
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      </section>
-      */}
 
       {/* 디바이더 */}
       < div className="border-t border-gray-200" ></div >

@@ -28,10 +28,10 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
 
     const matchedTaxonomy = VALID_TAXONOMY.find(item => item.tag === curation || item.slug === curation);
 
-    if (curation === 'winter-vacation' || curation === '겨울방학') {
-        title = '스마트폰만 보는 아이, 방학 때 뭐 읽힐까요?'
-        description = '사서가 직접 뽑았다! 실패 없는 겨울방학 추천도서 리스트를 도서관에서 바로 대출하세요. 초등학생 필독서부터 인기 베스트까지 한눈에 확인하세요.'
-        keywords = '겨울방학 독서 숙제, 초등 겨울방학 추천도서, 문해력 향상 도서, 독서록 쓰기 좋은 책, 학년별 추천 도서, 사서 추천'
+    if (curation === 'winter-vacation' || curation === '겨울방학' || curation === '겨울방학2026') {
+        title = '2026 겨울방학 추천도서 목록 (서울시교육청 권장도서) & 도서관 대출'
+        description = '서울특별시교육청어린이도서관이 엄선한 유아·초등 학년별 2026 겨울방학 권장도서 40선! 내 주변 도서관 실시간 대출 가능 상태와 청구기호를 3초 만에 확인해 보세요.'
+        keywords = '2026 겨울방학 추천도서, 서울시교육청 겨울방학 권장도서, 초등 겨울방학 필독서, 유아 겨울방학 그림책, 학년별 추천 도서, 도서관 대출, 책자리'
     } else if (curation === 'summer-vacation' || curation === '여름방학' || curation === '여름방학2026') {
         title = '2026 여름방학 사서 추천도서 목록 & 도서관 대출'
         description = '여름방학 독서 걱정 끝! 교육청과 현직 사서가 엄선한 초등/유아 학년별 여름방학 필수 도서 목록을 확인하고, 내 주변 도서관에서 바로 대출하거나 소장 상태를 조회해 보세요.'
@@ -95,7 +95,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
             canonicalUrl = '/caldecott'
         } else if (curation === 'research-council' || curation === '어린이도서연구회') {
             canonicalUrl = '/collections/research-council'
-        } else if (curation === 'winter-vacation' || curation === '겨울방학') {
+        } else if (curation === 'winter-vacation' || curation === '겨울방학' || curation === '겨울방학2026') {
             canonicalUrl = '/collections/curation/winter-vacation'
         } else if (curation === 'summer-vacation' || curation === '여름방학' || curation === '여름방학2026') {
             canonicalUrl = '/collections/curation/summer-vacation'
@@ -167,8 +167,8 @@ export default async function BooksPage({ searchParams }: Props) {
     const pageKey = queryString || 'default'
 
     // curation 값이 있고, 알려진 큐레이션 태그인 경우 서버 사이드에서 데이터를 가져와 구조화된 데이터 생성
-    const isKnownCuration = ['winter-vacation', 'summer-vacation', 'research-council', 'caldecott', 'textbook', '교과서수록'].includes(curation || '') || 
-                            (curation && VALID_AI_TAGS.includes(curation));
+    const isKnownCuration = ['winter-vacation', '겨울방학', '겨울방학2026', 'summer-vacation', '여름방학', '여름방학2026', 'research-council', 'caldecott', 'textbook', '교과서수록'].includes(curation || '') ||
+        (curation && VALID_AI_TAGS.includes(curation));
     if (curation && isKnownCuration) {
         const supabase = createClient()
         let query = supabase

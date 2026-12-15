@@ -27,6 +27,7 @@ class UserResponse(BaseModel):
     email: str
     nickname: Optional[str] = None
     profile_image_url: Optional[str] = None
+    preferred_library: Optional[str] = None
     provider: str
     agreed_to_terms: bool
     agreed_to_privacy: bool
@@ -38,6 +39,7 @@ class UserResponse(BaseModel):
 class UpdateProfileRequest(BaseModel):
     nickname: Optional[str] = None
     profile_image_url: Optional[str] = None
+    preferred_library: Optional[str] = None
     agreed_to_marketing: Optional[bool] = None
     preferred_child_age: Optional[str] = None
 
@@ -102,6 +104,7 @@ async def get_my_profile(current_user = Depends(get_current_user)):
             "email": current_user.email,
             "nickname": "QA테스터",
             "profile_image_url": None,
+            "preferred_library": None,
             "provider": "kakao",
             "agreed_to_terms": True,
             "agreed_to_privacy": True,
@@ -195,6 +198,10 @@ async def update_my_profile(
         if profile.nickname:
             update_data["nickname"] = profile.nickname.strip()
 
+        if "preferred_library" in update_data:
+            raw_lib = update_data["preferred_library"]
+            update_data["preferred_library"] = raw_lib.strip() if isinstance(raw_lib, str) and raw_lib.strip() else None
+
         if "preferred_child_age" in update_data:
             raw_age = update_data["preferred_child_age"]
             if raw_age is None or raw_age == "":
@@ -212,6 +219,7 @@ async def update_my_profile(
                 "email": current_user.email,
                 "nickname": profile.nickname or "QA테스터",
                 "profile_image_url": None,
+                "preferred_library": update_data.get("preferred_library"),
                 "provider": "email",
                 "agreed_to_terms": True,
                 "agreed_to_privacy": True,

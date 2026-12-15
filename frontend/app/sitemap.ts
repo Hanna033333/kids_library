@@ -15,8 +15,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
             .from('childbook_items')
             .select('id, updated_at')
             .or('is_hidden.is.null,is_hidden.eq.false')
-            .not('pangyo_callno', 'is', null)
-            .neq('pangyo_callno', '없음')
             .order('id', { ascending: true })
             .range(from, from + PAGE_SIZE - 1)
 
@@ -40,21 +38,18 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         { url: `${baseUrl}/caldecott`, lastModified: new Date(), changeFrequency: 'weekly', priority: 0.9 }
     ]
 
-    // AI curation tags (Canonical semantic path parameter style — force-dynamic /books?curation=... 중복 제거)
-    VALID_TAXONOMY.forEach((item) => {
+    // AI curation tags & special curations (중복 슬러그 제거)
+    const curationSlugs = Array.from(
+        new Set([
+            ...VALID_TAXONOMY.map((item) => item.slug),
+            'winter-vacation',
+            'summer-vacation',
+            'textbook',
+        ])
+    )
+    curationSlugs.forEach((slug) => {
         routes.push({
-            url: `${baseUrl}/collections/curation/${encodeURIComponent(item.slug)}`,
-            lastModified: new Date(),
-            changeFrequency: 'weekly',
-            priority: 0.9,
-        })
-    })
-
-    // Additional specific curations (research-council, caldecott는 전용 경로와 중복되므로 제외)
-    const specialCurations = ['winter-vacation', 'summer-vacation', 'textbook']
-    specialCurations.forEach((curation) => {
-        routes.push({
-            url: `${baseUrl}/collections/curation/${encodeURIComponent(curation)}`,
+            url: `${baseUrl}/collections/curation/${encodeURIComponent(slug)}`,
             lastModified: new Date(),
             changeFrequency: 'weekly',
             priority: 0.9,

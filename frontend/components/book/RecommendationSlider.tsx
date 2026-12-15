@@ -45,10 +45,10 @@ export default function RecommendationSlider({
             <div className="max-w-4xl mx-auto">
                 <div className="flex items-end justify-between mb-6 px-2">
                     <div className="flex flex-col gap-0.5">
-                        <span className="text-[12px] font-bold text-gray-500 tracking-tight">
+                        <span className="text-[12px] font-semibold text-gray-500 tracking-tight">
                             {subtitle}
                         </span>
-                        <h3 className="text-lg sm:text-xl font-black text-gray-900 tracking-tight leading-tight">
+                        <h3 className="text-lg sm:text-xl font-bold text-gray-900 tracking-tight leading-tight">
                             {title}
                         </h3>
                     </div>
