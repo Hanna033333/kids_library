@@ -10,7 +10,12 @@ import { sendGAEvent } from '@/lib/analytics'
 import { reportBlockingError } from '@/lib/alert'
 import { startGoogleOAuthFlow, clearGoogleOAuthStorage, shouldUseDirectGoogleOAuth } from '@/lib/google-oauth'
 import { preloadGoogleOneTapScript } from '@/lib/google-one-tap'
-import { detectInAppBrowser, sanitizeReturnUrl, sanitizePendingAction } from '@/lib/inapp-browser'
+import {
+    detectInAppBrowser,
+    buildAuthCallbackRedirectUrl,
+    persistAuthReturnContext,
+    resolveAuthenticatedRedirectTarget,
+} from '@/lib/inapp-browser'
 import BackButton from '@/components/BackButton'
 import { useAuth } from '@/context/AuthContext'
 
@@ -26,6 +31,8 @@ export default function AuthClient() {
     const { user, isLoading: authLoading } = useAuth()
     const hasTriggeredRef = useRef(false)
     const hasRestoredBridgeRef = useRef(false)
+    const hasRedirectedUserRef = useRef(false)
+    const isStartingOAuthRef = useRef(false)
 
     // Preview 및 개발 환경에서 QA 버튼 노출 여부 체크
     useEffect(() => {
@@ -45,12 +52,13 @@ export default function AuthClient() {
     useEffect(() => {
         if (detectInAppBrowser(navigator.userAgent).isInApp) return
         if (!shouldUseDirectGoogleOAuth(window.location.hostname)) return
-        preloadGoogleOneTapScript().catch(() => {})
+        preloadGoogleOneTapScript().catch(() => { })
     }, [])
 
     // BFCache (뒤로가기 페이지 복원) 대응: 스피너 상태 초기화 및 oauth_in_progress 정리
     useEffect(() => {
         const handlePageShow = (event: PageTransitionEvent) => {
+            isStartingOAuthRef.current = false
             setIsLoading(false)
             if (sessionStorage.getItem('oauth_in_progress')) {
                 sessionStorage.removeItem('oauth_in_progress')
@@ -66,28 +74,34 @@ export default function AuthClient() {
 
         // 인앱 → 외부 브라우저 브릿지로 넘어온 경우: 원래 보던 페이지·대기 액션을 검증 후 1회 복원
         // (외부 브라우저에 이미 로그인되어 있어도 보던 페이지로 복귀되도록 로그인 상태 확인보다 먼저 수행)
+        const bridgedReturnUrl = searchParams.get('returnUrl')
+        const bridgedPendingAction = searchParams.get('pendingAction')
         if (!hasRestoredBridgeRef.current) {
             hasRestoredBridgeRef.current = true
-            const bridgedReturnUrl = searchParams.get('returnUrl')
-            if (bridgedReturnUrl) {
-                const safeReturnUrl = sanitizeReturnUrl(bridgedReturnUrl)
-                if (safeReturnUrl !== '/') sessionStorage.setItem('returnUrl', safeReturnUrl)
+            if (bridgedReturnUrl || bridgedPendingAction) {
+                persistAuthReturnContext({
+                    returnUrl: bridgedReturnUrl,
+                    pendingAction: bridgedPendingAction,
+                })
             }
-            const safePendingAction = sanitizePendingAction(searchParams.get('pendingAction'))
-            if (safePendingAction) sessionStorage.setItem('pendingAction', safePendingAction)
         }
 
-        // 이미 로그인된 사용자가 가입/로그인 페이지로 들어왔거나 뒤로가기로 접근한 경우
+        // 이미 로그인된 사용자가 가입/로그인 페이지로 들어왔거나 인앱 브릿지로 전환된 경우
         if (user) {
-            const returnUrl = sessionStorage.getItem('returnUrl')
-            if (returnUrl) sessionStorage.removeItem('returnUrl')
+            if (hasRedirectedUserRef.current) return
+            hasRedirectedUserRef.current = true
             if (sessionStorage.getItem('oauth_in_progress')) sessionStorage.removeItem('oauth_in_progress')
-            router.replace(returnUrl || '/')
+            const targetUrl = resolveAuthenticatedRedirectTarget({
+                bridgedReturnUrl,
+                bridgedPendingAction,
+            })
+            router.replace(targetUrl || '/')
             return
         }
 
         // 외부 OAuth 로그인 페이지(카카오/구글)에서 'Back' 키를 눌러 취소하고 되돌아온 경우
-        if (sessionStorage.getItem('oauth_in_progress')) {
+        // (방금 현 마운트에서 OAuth 리다이렉트를 시작한 직후의 리렌더에서는 returnUrl이 지워지지 않도록 보호)
+        if (sessionStorage.getItem('oauth_in_progress') && !isStartingOAuthRef.current) {
             sessionStorage.removeItem('oauth_in_progress')
             clearGoogleOAuthStorage()
             setIsLoading(false)
@@ -129,20 +143,32 @@ export default function AuthClient() {
     }, [user, authLoading, searchParams, router])
 
     const handleKakaoLogin = async () => {
+        isStartingOAuthRef.current = true
         sessionStorage.setItem('oauth_in_progress', 'true')
         setIsLoading(true)
         setError(null)
+        const activeReturnUrl = searchParams.get('returnUrl') || sessionStorage.getItem('returnUrl')
+        const activePendingAction = searchParams.get('pendingAction') || sessionStorage.getItem('pendingAction')
+        persistAuthReturnContext({
+            returnUrl: activeReturnUrl,
+            pendingAction: activePendingAction,
+        })
         sendGAEvent('login_attempt', { method: 'kakao' })
         localStorage.setItem('last_login_provider', 'kakao')
         try {
             const { error } = await supabase.auth.signInWithOAuth({
                 provider: 'kakao',
                 options: {
-                    redirectTo: `${window.location.origin}/auth/callback?step=2`,
+                    redirectTo: buildAuthCallbackRedirectUrl({
+                        origin: window.location.origin,
+                        returnUrl: activeReturnUrl,
+                        pendingAction: activePendingAction,
+                    }),
                 },
             })
             if (error) throw error
         } catch (err: any) {
+            isStartingOAuthRef.current = false
             reportBlockingError('auth_oauth_failed', `kakao:${err?.status || err?.name || 'error'}`)
             sessionStorage.removeItem('oauth_in_progress')
             setError('카카오 로그인 중 오류가 발생했습니다.')
@@ -151,23 +177,33 @@ export default function AuthClient() {
     }
 
     const handleGoogleLogin = async () => {
+        isStartingOAuthRef.current = true
         sessionStorage.setItem('oauth_in_progress', 'true')
         setIsLoading(true)
         setError(null)
+        const activeReturnUrl = searchParams.get('returnUrl') || sessionStorage.getItem('returnUrl')
+        const activePendingAction = searchParams.get('pendingAction') || sessionStorage.getItem('pendingAction')
+        persistAuthReturnContext({
+            returnUrl: activeReturnUrl,
+            pendingAction: activePendingAction,
+        })
         sendGAEvent('login_attempt', { method: 'google' })
         localStorage.setItem('last_login_provider', 'google')
         try {
             const result = await startGoogleOAuthFlow(supabase)
             if (result.outcome === 'dismissed') {
                 // 유저가 One Tap 바텀팝업을 직접 닫음 → 버튼 선택 상태로 복귀
+                isStartingOAuthRef.current = false
                 sessionStorage.removeItem('oauth_in_progress')
                 setIsLoading(false)
             } else if (result.outcome === 'external_browser_launched') {
                 // 외부 브라우저로 넘어간 뒤 인앱 탭이 먹통으로 남지 않도록 로딩 해제
+                isStartingOAuthRef.current = false
                 sessionStorage.removeItem('oauth_in_progress')
                 setTimeout(() => setIsLoading(false), 1500)
             }
         } catch (err: any) {
+            isStartingOAuthRef.current = false
             reportBlockingError('auth_oauth_failed', `google:${err?.status || err?.name || 'error'}`)
             sessionStorage.removeItem('oauth_in_progress')
             clearGoogleOAuthStorage()
@@ -284,7 +320,10 @@ export default function AuthClient() {
                                 sessionStorage.removeItem('qa_member_state');
                                 sessionStorage.removeItem('qa_saved_nickname');
                                 sessionStorage.removeItem('generatedNickname');
-                                window.location.href = '/auth/callback?step=2';
+                                window.location.href = buildAuthCallbackRedirectUrl({
+                                    returnUrl: searchParams.get('returnUrl') || sessionStorage.getItem('returnUrl'),
+                                    pendingAction: searchParams.get('pendingAction') || sessionStorage.getItem('pendingAction'),
+                                });
                             }}
                             variant="outline"
                             size="lg"

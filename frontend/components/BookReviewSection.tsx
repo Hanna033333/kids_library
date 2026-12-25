@@ -8,6 +8,7 @@ import type { ReviewData } from '@/lib/types'
 import { Star, ChevronDown, ChevronUp, X, Pencil, Trash2, LogIn } from 'lucide-react'
 import Toast from '@/components/ui/Toast'
 import { sendGAEvent } from '@/lib/analytics'
+import { persistAuthReturnContext } from '@/lib/inapp-browser'
 import { useAuth } from '@/context/AuthContext'
 import { supabase } from '@/lib/supabase'
 
@@ -34,21 +35,57 @@ function StarRating({ rating, size = 16 }: { rating: number; size?: number }) {
 }
 
 // ─────────────────────────────────────────────────
-// 별점 입력 컴포넌트
+// 별점 입력 컴포넌트 (1번째부터 선택/터치/호버한 별까지 누적 채움)
 // ─────────────────────────────────────────────────
-function StarInput({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+function StarInput({
+  value,
+  onChange,
+  starClassName = 'w-9 h-9',
+  buttonClassName = 'min-h-[48px] px-1 sm:px-1.5',
+  gapClassName = 'gap-1',
+  ariaLabelSuffix = '점',
+}: {
+  value: number
+  onChange: (v: number) => void
+  starClassName?: string
+  buttonClassName?: string
+  gapClassName?: string
+  ariaLabelSuffix?: string
+}) {
+  const [hovered, setHovered] = useState(0)
+  const [pressed, setPressed] = useState(0)
+  const displayValue = pressed || hovered || value
+
   return (
-    <div className="flex items-center gap-2">
+    <div
+      className={`inline-flex items-center ${gapClassName}`}
+      onPointerLeave={() => {
+        setHovered(0)
+        setPressed(0)
+      }}
+    >
       {[1, 2, 3, 4, 5].map((i) => (
         <button
           key={i}
           type="button"
-          onClick={() => onChange(i)}
-          className="p-1 active:scale-115 transition-transform"
-          aria-label={`${i}점`}
+          onPointerEnter={(e) => {
+            if (e.pointerType === 'mouse') setHovered(i)
+          }}
+          onPointerDown={() => setPressed(i)}
+          onPointerUp={() => setPressed(0)}
+          onPointerCancel={() => setPressed(0)}
+          onClick={() => {
+            setPressed(0)
+            setHovered(0)
+            onChange(i)
+          }}
+          className={`inline-flex items-center justify-center ${buttonClassName} active:scale-110 transition-transform outline-none focus:outline-none cursor-pointer`}
+          aria-label={`${i}${ariaLabelSuffix}`}
         >
           <Star
-            className={`w-9 h-9 transition-colors ${i <= value ? 'text-amber-400 fill-amber-400' : 'text-gray-200'}`}
+            className={`${starClassName} transition-colors ${
+              i <= displayValue ? 'text-amber-400 fill-amber-400' : 'text-gray-200'
+            }`}
           />
         </button>
       ))}
@@ -246,13 +283,13 @@ export default function BookReviewSection({ bookId, bookTitle }: BookReviewSecti
 
   // 별점 클릭 시 팝업 열기 (비로그인이면 로그인 유도, 기존 리뷰 있으면 수정 모달)
   const handleStarClick = (starVal: number) => {
+    setRating(starVal)
     if (!user) {
       setShowLoginPrompt(true)
       return
     }
     if (myExistingReview) {
-      // 이미 리뷰가 있으면 기존 데이터로 수정 모달 열기
-      setRating(myExistingReview.rating)
+      // 이미 리뷰가 있으면 클릭한 별점과 기존 데이터로 수정 모달 열기
       setSelectedBadges(myExistingReview.selected_badges || [])
       setContent(myExistingReview.content || '')
       setChildAge(myExistingReview.child_age || '')
@@ -261,7 +298,6 @@ export default function BookReviewSection({ bookId, bookTitle }: BookReviewSecti
       setShowWriteModal(true)
       return
     }
-    setRating(starVal)
     setFormError('')
     setShowWriteModal(true)
     sendGAEvent('click_inline_star_rating', {
@@ -490,24 +526,12 @@ export default function BookReviewSection({ bookId, bookTitle }: BookReviewSecti
 
       {/* ── 밀리의 서재 스타일: 1-Tap 별점 직접 클릭 카드 ── */}
       <div className="bg-white rounded-2xl shadow-[0_1px_4px_rgba(0,0,0,0.06)] p-6 mb-5 text-center flex flex-col items-center justify-center">
-        <div className="flex items-center justify-center gap-1.5 mb-2.5">
-          {[1, 2, 3, 4, 5].map((starVal) => (
-            <button
-              key={starVal}
-              type="button"
-              onClick={() => handleStarClick(starVal)}
-              className="p-1 active:scale-125 transition-transform group"
-              aria-label={`${starVal}점 평가하기`}
-            >
-              <Star
-                className={`w-9 h-9 transition-colors ${
-                  myExistingReview && starVal <= Math.round(myExistingReview.rating)
-                    ? 'text-amber-400 fill-amber-400'
-                    : 'text-gray-200 group-hover:text-amber-400 group-hover:fill-amber-400'
-                }`}
-              />
-            </button>
-          ))}
+        <div className="mb-2.5">
+          <StarInput
+            value={rating > 0 ? rating : myExistingReview ? Math.round(myExistingReview.rating) : 0}
+            onChange={handleStarClick}
+            ariaLabelSuffix="점 평가하기"
+          />
         </div>
         <p className="text-sm sm:text-base font-bold text-gray-600">
           {myExistingReview
@@ -521,7 +545,10 @@ export default function BookReviewSection({ bookId, bookTitle }: BookReviewSecti
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-200">
           <div className="bg-white rounded-[24px] shadow-2xl max-w-[340px] w-full p-6 relative animate-in zoom-in-95 duration-200">
             <button
-              onClick={() => setShowLoginPrompt(false)}
+              onClick={() => {
+                setShowLoginPrompt(false)
+                setRating(0)
+              }}
               className="absolute top-5 right-5 p-1 text-gray-400 hover:text-gray-600 rounded-full transition-colors"
               aria-label="닫기"
             >
@@ -535,6 +562,13 @@ export default function BookReviewSection({ bookId, bookTitle }: BookReviewSecti
             </div>
             <a
               href="/auth"
+              onClick={() => {
+                if (typeof window !== 'undefined') {
+                  persistAuthReturnContext({
+                    returnUrl: window.location.pathname + window.location.search,
+                  })
+                }
+              }}
               className="flex items-center justify-center gap-2 w-full h-12 bg-brand-primary active:bg-brand-primary-dark text-white font-bold text-base rounded-xl transition-colors shadow-xs"
             >
               <LogIn className="w-5 h-5" />
@@ -749,12 +783,14 @@ export default function BookReviewSection({ bookId, bookTitle }: BookReviewSecti
                 /* ── 인라인 수정 폼 ── */
                 <div className="mt-2 space-y-3">
                   {/* 별점 */}
-                  <div className="flex items-center gap-1">
-                    {[1,2,3,4,5].map((i) => (
-                      <button key={i} type="button" onClick={() => setEditRating(i)} className="p-0.5 active:scale-115 transition-transform">
-                        <Star className={`w-7 h-7 transition-colors ${i <= editRating ? 'text-amber-400 fill-amber-400' : 'text-gray-200'}`} />
-                      </button>
-                    ))}
+                  <div>
+                    <StarInput
+                      value={editRating}
+                      onChange={setEditRating}
+                      starClassName="w-7 h-7"
+                      buttonClassName="min-h-[40px] px-1"
+                      gapClassName="gap-0.5"
+                    />
                   </div>
                   {/* 뱃지 */}
                   <div className="flex flex-wrap gap-1.5">

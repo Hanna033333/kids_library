@@ -81,18 +81,52 @@ const shouldIgnoreTracking = () => {
     return false;
 };
 
+/**
+ * GA4 gtag('event', ...)에서 'source', 'medium', 'campaign' 키는 트래픽 소스(utm_*) 오버라이드
+ * 예약어로 해석되어 기존 유입 세션(threads/social 등)을 끊고 Unassigned 새 세션을 생성한다.
+ * 실수로 전달되더라도 안전한 커스텀 파라미터명으로 자동 치환해 세션 오염을 원천 차단한다.
+ */
+export const sanitizeGAEventParams = (
+    eventParams?: Record<string, any>
+): Record<string, any> | undefined => {
+    if (!eventParams) return undefined;
+    const sanitized: Record<string, any> = { ...eventParams };
+
+    if ('source' in sanitized) {
+        if (sanitized.entry_point === undefined) {
+            sanitized.entry_point = sanitized.source;
+        }
+        delete sanitized.source;
+    }
+    if ('medium' in sanitized) {
+        if (sanitized.event_medium === undefined) {
+            sanitized.event_medium = sanitized.medium;
+        }
+        delete sanitized.medium;
+    }
+    if ('campaign' in sanitized) {
+        if (sanitized.event_campaign === undefined) {
+            sanitized.event_campaign = sanitized.campaign;
+        }
+        delete sanitized.campaign;
+    }
+
+    return sanitized;
+};
+
 export const sendGAEvent = (eventName: string, eventParams?: Record<string, any>) => {
     const ignored = shouldIgnoreTracking();
+    const safeParams = sanitizeGAEventParams(eventParams);
 
     // 개발 환경에서는 차단 여부와 관계없이 콘솔에 로그를 출력하여 이벤트를 검증할 수 있도록 함
     if (process.env.NODE_ENV === "development") {
-        console.log(`📢 [GA4 Event] ${eventName}`, eventParams, ignored ? "(Ignored by tracking policy)" : "");
+        console.log(`📢 [GA4 Event] ${eventName}`, safeParams, ignored ? "(Ignored by tracking policy)" : "");
     }
 
     if (ignored) return;
 
     if (typeof window !== "undefined" && typeof window.gtag === "function") {
-        window.gtag("event", eventName, eventParams);
+        window.gtag("event", eventName, safeParams);
     } else if (typeof window !== "undefined") {
         // gtag('config', ...) 실행 전 dataLayer에 event가 먼저 들어가면 GA4가 드롭하므로
         // afterInteractive 스크립트가 window.gtag를 초기화할 때까지 잠시 대기 후 전송
@@ -102,14 +136,14 @@ export const sendGAEvent = (eventName: string, eventParams?: Record<string, any>
             attempts += 1;
             if (typeof window.gtag === "function") {
                 clearInterval(timer);
-                window.gtag("event", eventName, eventParams);
+                window.gtag("event", eventName, safeParams);
             } else if (attempts >= maxAttempts) {
                 clearInterval(timer);
                 window.dataLayer = window.dataLayer || [];
                 function gtagFallback(..._args: any[]) {
                     window.dataLayer.push(arguments);
                 }
-                gtagFallback("event", eventName, { ...eventParams, send_to: GA_TRACKING_ID });
+                gtagFallback("event", eventName, { ...safeParams, send_to: GA_TRACKING_ID });
             }
         }, 100);
     }
@@ -126,9 +160,10 @@ export const sendGAEventAndRedirect = (
     redirectUrl: string
 ) => {
     const ignored = shouldIgnoreTracking();
+    const safeParams = sanitizeGAEventParams(eventParams) || {};
 
     if (process.env.NODE_ENV === "development") {
-        console.log(`📢 [GA4 Event+Redirect] ${eventName}`, eventParams, `→ ${redirectUrl}`, ignored ? "(Ignored)" : "");
+        console.log(`📢 [GA4 Event+Redirect] ${eventName}`, safeParams, `→ ${redirectUrl}`, ignored ? "(Ignored)" : "");
     }
 
     const doRedirect = () => window.location.replace(redirectUrl);
@@ -148,7 +183,7 @@ export const sendGAEventAndRedirect = (
     // 전송 완료 콜백으로 리다이렉트, 350ms 타임아웃 안전장치
     const timer = setTimeout(safeRedirect, 350);
     const payload = {
-        ...eventParams,
+        ...safeParams,
         event_callback: () => {
             clearTimeout(timer);
             safeRedirect();

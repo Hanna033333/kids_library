@@ -287,3 +287,51 @@ export function getPrimaryCurationTag(raw: string | null | undefined): string {
   if (specialTag) return specialTag
   return tags[0] ?? ''
 }
+
+export interface WinterTab {
+  id: string
+  label: string
+  gradeTags: string[]
+}
+
+export const WINTER_VACATION_TABS: WinterTab[] = [
+  { id: 'all', label: '전체', gradeTags: [] },
+  { id: 'toddler', label: '유아', gradeTags: [] },
+  { id: 'grade-1-2', label: '초등 1~2학년', gradeTags: ['초등1학년', '초등2학년'] },
+  { id: 'grade-3-4', label: '초등 3~4학년', gradeTags: ['초등3학년', '초등4학년'] },
+  { id: 'grade-5-6', label: '초등 5~6학년', gradeTags: ['초등5학년', '초등6학년'] },
+]
+
+export function filterBooksForWinterTab<T extends { curation_tag?: string | null }>(
+  books: T[],
+  tab: WinterTab
+): T[] {
+  if (tab.id === 'all') {
+    return books
+  }
+  return books.filter((book) => {
+    const tags = parseCurationTags(book.curation_tag)
+    if (tab.gradeTags.length === 0) {
+      return !tags.some((t) => isGradeTag(t))
+    }
+    return tab.gradeTags.some((g) => tags.includes(g))
+  })
+}
+
+/**
+ * 가로 슬라이더의 스크롤 위치를 애니메이션 중단 없이 즉시 맨 앞(left: 0)으로 초기화합니다.
+ * 모바일에서 탭 전환으로 내부 카드 DOM이 교체될 때 smooth 스크롤이 취소되는 현상을 방지합니다.
+ */
+export function resetHorizontalScroll(
+  el: { scrollLeft: number; scrollTo?: (options: ScrollToOptions) => void } | null | undefined
+): void {
+  if (!el) return
+  if (typeof el.scrollTo === 'function') {
+    try {
+      el.scrollTo({ left: 0, behavior: 'instant' as ScrollBehavior })
+    } catch {
+      el.scrollLeft = 0
+    }
+  }
+  el.scrollLeft = 0
+}

@@ -50,7 +50,11 @@ async function apiFetch(path: string, options: ApiFetchOptions): Promise<Respons
   if (accessToken) headers["Authorization"] = `Bearer ${accessToken}`;
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  let didTimeout = false;
+  const timeoutId = setTimeout(() => {
+    didTimeout = true;
+    controller.abort();
+  }, timeoutMs);
 
   const cleanPath = path.split("?")[0];
 
@@ -78,8 +82,11 @@ async function apiFetch(path: string, options: ApiFetchOptions): Promise<Respons
 
     return response;
   } catch (err) {
-    // 네트워크 단절(TypeError) 또는 타임아웃(AbortError) 시 백엔드 미도달 장애 리포팅
-    if (err instanceof Error && (err.name === "AbortError" || err.name === "TypeError")) {
+    // 네트워크 단절(TypeError) 또는 내부 타임아웃 만료(AbortError + didTimeout) 시 백엔드 미도달 장애 리포팅
+    if (
+      err instanceof Error &&
+      (err.name === "TypeError" || (err.name === "AbortError" && didTimeout))
+    ) {
       reportBlockingError("api_unreachable", `${err.name}:${cleanPath}`);
     }
     throw err;

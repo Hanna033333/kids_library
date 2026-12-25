@@ -1,5 +1,7 @@
 import { Metadata } from 'next'
 import { notFound } from 'next/navigation'
+import { Suspense } from 'react'
+import { PageLoader } from '@/components/ui/PageLoader'
 import AgeCollectionClient from './AgeCollectionClient'
 
 interface Props {
@@ -120,7 +122,9 @@ export default async function AgeCollectionPage({ params }: Props) {
                 type="application/ld+json"
                 dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
             />
-            <AgeCollectionClient age={age} initialPage={initialPage} />
+            <Suspense fallback={<PageLoader />}>
+                <AgeCollectionClient age={age} initialPage={initialPage} />
+            </Suspense>
         </>
     )
 }

@@ -27,9 +27,10 @@ CACHE_TTL = timedelta(minutes=10)
 NOT_HELD_CACHE_TTL = timedelta(hours=24)
 LAST_GC_RUN_AT: datetime = datetime.now()
 
-# On-Demand 청구기호 메모리 캐시 (24시간 TTL)
+# On-Demand 청구기호 메모리 캐시 (성공 시 24시간 TTL / 미제공 시 30분 TTL — 신간·사후 반영 자동 복구)
 CALLNO_CACHE: Dict[str, tuple[Optional[str], datetime]] = {}
 CALLNO_CACHE_TTL = timedelta(hours=24)
+CALLNO_EMPTY_CACHE_TTL = timedelta(minutes=30)
 
 # 도서관 코드 매핑 (전국 대표 도서관 - ㄱㄴㄷ 순)
 LIBRARY_CODE_MAP = {
@@ -67,6 +68,10 @@ def _ttl_for_loan(data: Dict) -> timedelta:
     return NOT_HELD_CACHE_TTL if data.get("status") == "미소장" else CACHE_TTL
 
 
+def _ttl_for_callno(callno: Optional[str]) -> timedelta:
+    return CALLNO_CACHE_TTL if callno else CALLNO_EMPTY_CACHE_TTL
+
+
 def clean_expired_cache():
     """만료된 대출/청구기호 캐시 항목을 메모리에서 제거합니다. (가비지 컬렉션)"""
     global LAST_GC_RUN_AT
@@ -83,8 +88,8 @@ def clean_expired_cache():
         LOAN_CACHE.pop(key, None)
 
     expired_callno = [
-        key for key, (_, timestamp) in CALLNO_CACHE.items()
-        if now - timestamp >= CALLNO_CACHE_TTL
+        key for key, (val, timestamp) in CALLNO_CACHE.items()
+        if now - timestamp >= _ttl_for_callno(val)
     ]
     for key in expired_callno:
         CALLNO_CACHE.pop(key, None)
@@ -109,94 +114,134 @@ def set_cached_loan(lib_code: str, isbn: str, data: Dict):
     LOAN_CACHE[cache_key] = (data, datetime.now())
 
 
-async def fetch_callno_on_demand(isbn: str, lib_code: str) -> Optional[str]:
+async def fetch_callno_on_demand(
+    isbn: str,
+    lib_code: str,
+    title: Optional[str] = None,
+    library_name: Optional[str] = None,
+    library_homepage: Optional[str] = None,
+) -> Optional[str]:
     """
-    정보나루 itemSrch API를 통해 단건 도서의 실물 서가 청구기호를 On-Demand 조회 (24시간 메모리 캐싱)
+    정보나루 itemSrch API + 주요 도서관 웹 통합검색 하이브리드 폴백을 통해
+    단건 도서의 실물 서가 청구기호를 On-Demand 조회합니다.
+    - 성공 시 24시간 메모리 캐싱 (호출부에서 Supabase book_library_info 영구 적재)
+    - 정상 조회 후 미제공(None) 시 30분 단기 캐싱
+    - 일시적 API 오류/한도초과(errCode) 발생 시에는 None을 캐싱하지 않아 즉시 복구 보장
     """
-    if not DATA4LIBRARY_KEY or not isbn or not lib_code:
+    if not isbn or not lib_code:
         return None
 
     cache_key = f"{lib_code}:{isbn}"
     if cache_key in CALLNO_CACHE:
         cached_val, ts = CALLNO_CACHE[cache_key]
-        if datetime.now() - ts < CALLNO_CACHE_TTL:
+        if datetime.now() - ts < _ttl_for_callno(cached_val):
             return cached_val
 
-    url = "http://data4library.kr/api/itemSrch"
-    params = {
-        "authKey": DATA4LIBRARY_KEY,
-        "libCode": lib_code,
-        "type": "ALL",
-        "isbn13": isbn,
-        "format": "json",
-    }
-
     callno_result: Optional[str] = None
-    try:
-        timeout = aiohttp.ClientTimeout(total=6)
-        async with aiohttp.ClientSession(timeout=timeout) as session:
-            async with session.get(url, params=params, allow_redirects=False) as response:
-                if response.status != 200:
-                    return None
-                data = await response.json()
-                docs = data.get("response", {}).get("docs", [])
-                if docs:
-                    doc = docs[0].get("doc", {})
-                    doc_class_no = str(doc.get("class_no", "") or "").strip()
-                    doc_vol = str(doc.get("vol", "") or "").strip().lstrip("-")
-                    call_numbers = doc.get("callNumbers") or []
+    had_api_error = False
 
-                    candidates = []
-                    for idx, cn_wrap in enumerate(call_numbers):
-                        cn = cn_wrap.get("callNumber", cn_wrap) if isinstance(cn_wrap, dict) else {}
-                        if not isinstance(cn, dict):
-                            continue
-                        class_no = str(cn.get("class_no", "") or doc_class_no).strip()
-                        book_code = str(cn.get("book_code", "") or "").strip()
-                        if not class_no:
-                            continue
-
-                        shelf_loc = str(cn.get("shelf_loc_name", "") or "").strip()
-                        shelf_name = str(cn.get("separate_shelf_name", "") or "").strip()
-                        shelf_code = str(cn.get("separate_shelf_code", "") or "").strip()
-                        # 별치기호가 짧은 기호(예: '그', '아', '유')면 name 우선, 긴 설명문(예: '엄마와어린이(별치 JM)')이면 code 사용
-                        if shelf_name and len(shelf_name) <= 4:
-                            separate_shelf = shelf_name
+    if DATA4LIBRARY_KEY:
+        url = "http://data4library.kr/api/itemSrch"
+        params = {
+            "authKey": DATA4LIBRARY_KEY,
+            "libCode": lib_code,
+            "type": "ALL",
+            "isbn13": isbn,
+            "format": "json",
+        }
+        try:
+            timeout = aiohttp.ClientTimeout(total=6)
+            async with aiohttp.ClientSession(timeout=timeout) as session:
+                async with session.get(url, params=params, allow_redirects=False) as response:
+                    if response.status != 200:
+                        had_api_error = True
+                    else:
+                        data = await response.json()
+                        response_body = data.get("response", {})
+                        if response_body.get("errCode") or response_body.get("error"):
+                            logger.warning(
+                                f"Data4Library itemSrch error ({lib_code}, {isbn}): {response_body}"
+                            )
+                            had_api_error = True
                         else:
-                            separate_shelf = shelf_code or shelf_name
-                        # 내부 영문 접두어(E그, E아, E유 등) 정제
-                        separate_shelf = re.sub(r"^E([가-힣])", r"\1", separate_shelf)
+                            docs = response_body.get("docs", [])
+                            if docs:
+                                doc = docs[0].get("doc", {})
+                                doc_class_no = str(doc.get("class_no", "") or "").strip()
+                                doc_vol = str(doc.get("vol", "") or "").strip().lstrip("-")
+                                call_numbers = doc.get("callNumbers") or []
 
-                        copy_code = str(cn.get("copy_code", "") or "").strip().lstrip("=")
-                        vol_code = str(cn.get("vol", "") or doc_vol).strip().lstrip("-")
+                                candidates = []
+                                for idx, cn_wrap in enumerate(call_numbers):
+                                    cn = cn_wrap.get("callNumber", cn_wrap) if isinstance(cn_wrap, dict) else {}
+                                    if not isinstance(cn, dict):
+                                        continue
+                                    class_no = str(cn.get("class_no", "") or doc_class_no).strip()
+                                    book_code = str(cn.get("book_code", "") or "").strip()
+                                    direct_callno = str(cn.get("call_no", "") or cn.get("callno", "") or "").strip()
+                                    if not class_no and not direct_callno:
+                                        continue
 
-                        base = f"{class_no}-{book_code}" if book_code else class_no
-                        if vol_code and base and not base.endswith(f"-{vol_code}"):
-                            base = f"{base}-{vol_code}"
-                        if copy_code and f"={copy_code}" not in base:
-                            base = f"{base}={copy_code}"
-                        assembled = f"{separate_shelf} {base}".strip() if separate_shelf else base
+                                    shelf_loc = str(cn.get("shelf_loc_name", "") or "").strip()
+                                    shelf_name = str(cn.get("separate_shelf_name", "") or "").strip()
+                                    shelf_code = str(cn.get("separate_shelf_code", "") or "").strip()
+                                    # 별치기호가 짧은 기호(예: '그', '아', '유')면 name 우선, 긴 설명문(예: '엄마와어린이(별치 JM)')이면 code 사용
+                                    if shelf_name and len(shelf_name) <= 4:
+                                        separate_shelf = shelf_name
+                                    else:
+                                        separate_shelf = shelf_code or shelf_name
+                                    # 내부 영문 접두어(E그, E아, E유 등) 정제
+                                    separate_shelf = re.sub(r"^E([가-힣])", r"\1", separate_shelf)
 
-                        # 우선순위 점수: 어린이/유아 열람실 우선, 보존서고/북키트/데스크 후순위, book_code/copy_code 보유 가산
-                        score = 0
-                        if any(k in shelf_loc for k in ("어린이", "유아", "아동", "그림책")):
-                            score += 4
-                        if any(k in shelf_loc for k in ("보존", "북키트", "폐기", "데스크", "상호대차", "이동")):
-                            score -= 3
-                        if book_code:
-                            score += 2
-                        if copy_code:
-                            score += 1
-                        candidates.append((score, -idx, assembled))
+                                    copy_code = str(cn.get("copy_code", "") or "").strip().lstrip("=")
+                                    vol_code = str(cn.get("vol", "") or doc_vol).strip().lstrip("-")
 
-                    if candidates:
-                        candidates.sort(reverse=True)
-                        callno_result = candidates[0][2]
-    except Exception as e:
-        logger.debug(f"On-demand itemSrch failed ({lib_code}, {isbn}): {e}")
-        return None
+                                    if class_no:
+                                        base = f"{class_no}-{book_code}" if book_code else class_no
+                                        if vol_code and base and not base.endswith(f"-{vol_code}"):
+                                            base = f"{base}-{vol_code}"
+                                        if copy_code and f"={copy_code}" not in base:
+                                            base = f"{base}={copy_code}"
+                                        assembled = f"{separate_shelf} {base}".strip() if separate_shelf else base
+                                    else:
+                                        assembled = direct_callno
 
-    CALLNO_CACHE[cache_key] = (callno_result, datetime.now())
+                                    # 우선순위 점수: 어린이/유아 열람실 우선, 보존서고/북키트/데스크 후순위, book_code/copy_code 보유 가산
+                                    score = 0
+                                    if any(k in shelf_loc for k in ("어린이", "유아", "아동", "그림책")):
+                                        score += 4
+                                    if any(k in shelf_loc for k in ("보존", "북키트", "폐기", "데스크", "상호대차", "이동")):
+                                        score -= 3
+                                    if book_code:
+                                        score += 2
+                                    if copy_code:
+                                        score += 1
+                                    candidates.append((score, -idx, assembled))
+
+                                if candidates:
+                                    candidates.sort(reverse=True)
+                                    callno_result = candidates[0][2]
+        except Exception as e:
+            logger.debug(f"On-demand itemSrch failed ({lib_code}, {isbn}): {e}")
+            had_api_error = True
+    else:
+        had_api_error = True
+
+    # 2단계 하이브리드 폴백: 정보나루 itemSrch에서 청구기호가 비어 있거나 API 오류 시 도서관 웹 통합검색 조회
+    if not callno_result and library_homepage:
+        from services.web_callno_fallback import fetch_callno_from_library_web
+
+        callno_result = await fetch_callno_from_library_web(
+            isbn=isbn,
+            library_homepage=library_homepage,
+            title=title,
+            library_name=library_name,
+        )
+
+    # 성공 결과는 24시간 캐싱, 정상 응답 후 미제공(None)은 30분 캐싱 (일시 API 에러 시에는 None 캐싱 금지)
+    if callno_result is not None or not had_api_error:
+        CALLNO_CACHE[cache_key] = (callno_result, datetime.now())
+
     return callno_result
 
 

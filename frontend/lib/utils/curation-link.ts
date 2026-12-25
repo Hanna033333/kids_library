@@ -71,7 +71,17 @@ export function getCurationMoreLink(options: CurationMoreLinkOptions): string {
     return `/books?${params.toString()}`
   }
 
-  // 특수 큐레이션(칼데콧, 방학, 연구회 등): age/tag 미포함
+  // 겨울방학 큐레이션: SEO 대표 경로(/collections/curation/winter-vacation)로 일원화
+  if (curation === '겨울방학2026' || curation === '겨울방학' || curation === 'winter-vacation') {
+    const params = new URLSearchParams()
+    if (age) params.set('age', age)
+    if (tag) params.set('tag', tag)
+    if (sort) params.set('sort', sort)
+    const qStr = params.toString()
+    return `/collections/curation/winter-vacation${qStr ? `?${qStr}` : ''}`
+  }
+
+  // 특수 큐레이션(칼데콧, 여름방학, 연구회 등): age/tag 미포함
   if (isSpecial) {
     return `/books?curation=${encodeURIComponent(curation)}`
   }
@@ -94,4 +104,52 @@ export function getCurationMoreLink(options: CurationMoreLinkOptions): string {
   if (tag) params.set('tag', tag)
   if (sort) params.set('sort', sort)
   return `/books?${params.toString()}`
+}
+
+const WINTER_CURATION_ALIASES = new Set(['겨울방학2026', '겨울방학', 'winter-vacation'])
+
+/**
+ * 과거 `/books?curation=겨울방학*` 요청을 대표 경로(`/collections/curation/winter-vacation`)로
+ * 리다이렉트할 대상 URL을 계산합니다. 검색어(`q`)가 함께 있는 경우에는 리다이렉트하지 않습니다.
+ */
+export function buildWinterVacationRedirectUrl(
+  searchParams: Record<string, string | string[] | undefined>
+): string | null {
+  const rawCuration = Array.isArray(searchParams.curation)
+    ? searchParams.curation[0]
+    : searchParams.curation
+  const rawQuery = Array.isArray(searchParams.q) ? searchParams.q[0] : searchParams.q
+
+  if (rawQuery && rawQuery.trim()) {
+    return null
+  }
+  if (!rawCuration) {
+    return null
+  }
+
+  let decoded = rawCuration
+  try {
+    decoded = decodeURIComponent(rawCuration)
+  } catch {
+    decoded = rawCuration
+  }
+  const cleanCur = cleanCurationTag(decoded)
+  if (!WINTER_CURATION_ALIASES.has(cleanCur)) {
+    return null
+  }
+
+  const forwarded = new URLSearchParams()
+  for (const [key, value] of Object.entries(searchParams)) {
+    if (key === 'curation' || value === undefined) continue
+    if (Array.isArray(value)) {
+      for (const v of value) {
+        if (v !== undefined && v !== '') forwarded.append(key, v)
+      }
+    } else if (value !== '') {
+      forwarded.set(key, value)
+    }
+  }
+
+  const qStr = forwarded.toString()
+  return `/collections/curation/winter-vacation${qStr ? `?${qStr}` : ''}`
 }

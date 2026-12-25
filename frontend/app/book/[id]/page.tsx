@@ -1,12 +1,13 @@
 import { cache } from 'react'
 import { Metadata } from 'next'
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import BookDetailClient from './BookDetailClient'
 import { getHighResImageUrl } from '@/lib/utils/image'
 import { createClient } from '@/lib/supabase'
 import { getBooksByTag, getBooksByTopicTag, getTextbookBooks, getWinterBooks, getSummerBooks, getResearchCouncilBooks, getPopularBooksByAge, getBooksByAuthor } from '@/lib/home-api'
 import { getAgeGroupKey } from '@/lib/utils/age'
 import { getPrimaryCurationTag, getTopicCurationTag, extractGradeTag, isSpecialTag } from '@/lib/utils/curation-filter'
+import { parseBookIdParam } from '@/lib/utils/share'
 
 interface Props {
     params: Promise<{ id: string }>
@@ -75,7 +76,14 @@ const getBookDetailServer = cache(async (id: number) => {
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
     try {
         const { id } = await params
-        const book = await getBookDetailServer(Number(id))
+        const parsedId = parseBookIdParam(id)
+        const numericId =
+            parsedId.kind === 'exact'
+                ? parsedId.id
+                : parsedId.kind === 'redirect'
+                    ? Number(parsedId.cleanId)
+                    : NaN
+        const book = Number.isFinite(numericId) ? await getBookDetailServer(numericId) : null
 
         if (!book) {
             return {
@@ -115,14 +123,14 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
             keywords,
             authors: [{ name: '책자리' }],
             alternates: {
-                canonical: `/book/${id}`
+                canonical: `/book/${numericId}`
             },
             openGraph: {
                 title: fullTitle,
                 description,
                 siteName: '책자리',
                 locale: 'ko_KR',
-                url: `https://checkjari.com/book/${id}`,
+                url: `https://checkjari.com/book/${numericId}`,
                 images: book.image_url ? [getHighResImageUrl(book.image_url)] : ['/logo.png'],
                 type: 'article',
             },
@@ -153,9 +161,17 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 // 서버 컴포넌트
 export default async function BookDetailPage({ params }: Props) {
     const { id } = await params
+    const parsedId = parseBookIdParam(id)
+
+    if (parsedId.kind === 'redirect') {
+        redirect(`/book/${parsedId.cleanId}`)
+    }
+    if (parsedId.kind === 'invalid') {
+        notFound()
+    }
 
     try {
-        const book = await getBookDetailServer(Number(id))
+        const book = await getBookDetailServer(parsedId.id)
 
         if (!book) {
             notFound()
@@ -252,7 +268,7 @@ export default async function BookDetailPage({ params }: Props) {
             'isbn': book.isbn || '',
             'author': {
                 '@type': 'Person',
-                'name': (book.author || '저자 미상').replace(/│/g, ', ')
+                'name': (book.author || '저자 미상').replace(/\s*[│|;；]\s*/g, ', ')
             },
             'image': getHighResImageUrl(book.image_url) || '',
             'description': isCaldecott 

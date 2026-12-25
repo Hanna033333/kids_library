@@ -4,6 +4,8 @@ import {
   detectInAppBrowser,
   buildExternalGoogleAuthUrl,
   buildExternalBrowserLaunchUrl,
+  buildAuthCallbackRedirectUrl,
+  persistAuthReturnContext,
 } from '@/lib/inapp-browser';
 
 export const DEFAULT_GOOGLE_CLIENT_ID =
@@ -186,12 +188,19 @@ export async function startGoogleOAuthFlow(
   const d = resolveFlowDeps(deps);
   const inApp = detectInAppBrowser(d.userAgent);
 
+  const activeReturnUrl = d.getSessionItem('returnUrl') || d.currentPathWithQuery;
+  const activePendingAction = d.getSessionItem('pendingAction');
+  persistAuthReturnContext({
+    returnUrl: activeReturnUrl,
+    pendingAction: activePendingAction,
+  });
+
   // 1) 인앱 → 외부 브라우저 브릿지 (원래 보던 페이지·대기 액션 유지)
   if (inApp.canBreakOutToExternalBrowser && d.origin) {
     const bridgeUrl = buildExternalGoogleAuthUrl({
       origin: d.origin,
-      returnUrl: d.getSessionItem('returnUrl') || d.currentPathWithQuery,
-      pendingAction: d.getSessionItem('pendingAction'),
+      returnUrl: activeReturnUrl,
+      pendingAction: activePendingAction,
     });
     const launchUrl = buildExternalBrowserLaunchUrl(bridgeUrl, d.userAgent);
     if (launchUrl) {
@@ -218,7 +227,12 @@ export async function startGoogleOAuthFlow(
           nonce: oneTap.rawNonce,
         });
         if (error) throw error;
-        d.replaceUrl('/auth/callback?step=2');
+        d.replaceUrl(
+          buildAuthCallbackRedirectUrl({
+            returnUrl: activeReturnUrl,
+            pendingAction: activePendingAction,
+          })
+        );
         return { outcome: 'redirected' };
       }
 
@@ -238,7 +252,11 @@ export async function startGoogleOAuthFlow(
   const { error } = await supabase.auth.signInWithOAuth({
     provider: 'google',
     options: {
-      redirectTo: `${d.origin}/auth/callback?step=2`,
+      redirectTo: buildAuthCallbackRedirectUrl({
+        origin: d.origin,
+        returnUrl: activeReturnUrl,
+        pendingAction: activePendingAction,
+      }),
     },
   });
   if (error) throw error;

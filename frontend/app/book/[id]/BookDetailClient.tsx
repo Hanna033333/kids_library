@@ -26,6 +26,7 @@ import BackButton from '@/components/BackButton'
 import { useLibrary, LibraryName, getStoredPreferredLibrary } from '@/context/LibraryContext'
 import { sendGAEvent } from '@/lib/analytics'
 import LoginPromptModal from '@/components/ui/LoginPromptModal'
+import Toast from '@/components/ui/Toast'
 import ProfileDropdown from '@/components/ProfileDropdown'
 import { Button } from '@/components/ui/Button'
 import PageHeader from '@/components/PageHeader'
@@ -36,10 +37,12 @@ import BookReviewSection from '@/components/BookReviewSection'
 import { getOptimizedImageUrl } from '@/lib/utils/image'
 import UserAvatar from '@/components/UserAvatar'
 import BookPreviewModal from '@/components/BookPreviewModal'
-import { cleanAuthorName } from '@/lib/home-api'
+import { cleanAuthorName, formatAuthorDisplay } from '@/lib/home-api'
 import { parseCurationTags, getPrimaryCurationTag, getTopicCurationTag, extractGradeTag, formatCurationTag, formatGradeBadge, isGradeTag } from '@/lib/utils/curation-filter'
 import { getAgeGroupKey } from '@/lib/utils/age'
 import { getCurationMoreLink } from '@/lib/utils/curation-link'
+import { shareLink } from '@/lib/utils/share'
+import { persistAuthReturnContext, clearAuthReturnContext } from '@/lib/inapp-browser'
 
 interface BookDetailClientProps {
     book: Book
@@ -68,6 +71,7 @@ export default function BookDetailClient({
         initialBook.image_url ? getOptimizedImageUrl(initialBook.image_url, 'detail') : null
     )
     const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false)
+    const [toastMessage, setToastMessage] = useState('')
     const { selectedLibrary, selectedLibraryCode, isLibrarySynced = true } = useLibrary()
     // 미로그인 상태에서는 도서관 대출 상태/청구기호를 노출하지 않고, 로그인 후 확인 CTA를 노출한다
     const effectiveLibrary: LibraryName | null = isAuthLoading
@@ -239,7 +243,6 @@ export default function BookDetailClient({
         (normalizedStatus.status === '대출가능' || normalizedStatus.status === '대출중') &&
         (displayCallNo === '보유 정보 없음' || displayCallNo === '청구기호 없음')
     );
-    const libraryHomepage = rawLoanStatus?.library_homepage || '';
 
     // 맥락적 CTA 분기 구조 설계
     const getPurchaseButtonProps = () => {
@@ -341,11 +344,13 @@ export default function BookDetailClient({
     })
 
     const handleGuestLibraryChange = () => {
-        sessionStorage.setItem('returnUrl', window.location.pathname + window.location.search)
-        sessionStorage.setItem('pendingAction', 'open_library_selector')
+        persistAuthReturnContext({
+            returnUrl: window.location.pathname + window.location.search,
+            pendingAction: 'open_library_selector',
+        })
         sendGAEvent('click_library_cta_unauth', {
             book_id: book.id,
-            source: 'book_detail_unauth_cta',
+            entry_point: 'book_detail_unauth_cta',
             holding_library_count: holdingLibraryCount,
         })
         setLoginModalProps({
@@ -357,8 +362,10 @@ export default function BookDetailClient({
 
     const handleToggleSave = async () => {
         if (!user) {
-            sessionStorage.setItem('returnUrl', window.location.pathname + window.location.search)
-            sessionStorage.setItem('pendingAction', `like_book_${book.id}`)
+            persistAuthReturnContext({
+                returnUrl: window.location.pathname + window.location.search,
+                pendingAction: `like_book_${book.id}`,
+            })
             sendGAEvent('click_bookmark_unauth', { book_id: book.id })
             setLoginModalProps({
                 title: "마음에 드는 책, 책장에 쏙!",
@@ -462,30 +469,23 @@ export default function BookDetailClient({
     }, [user?.id, isLibrarySynced, book.id])
 
     const handleShare = async () => {
-        const shareData = {
+        const shareUrl = `${window.location.origin}${window.location.pathname}`
+        const result = await shareLink({
             title: book.title,
-            text: `${book.title}${book.age ? ` (${book.age} 추천)` : ''} - 책자리에서 발견했어요. 도서관 청구기호도 바로 확인 가능!`,
-            url: window.location.href
+            url: shareUrl,
+        })
+
+        if (!result.completed) return
+
+        if (result.method === 'clipboard') {
+            setToastMessage('도서 링크가 복사되었어요! 원하는 곳에 붙여넣어 보세요.')
         }
 
-        try {
-            if (typeof navigator.share === 'function') {
-                await navigator.share(shareData)
-            } else {
-                await navigator.clipboard.writeText(window.location.href)
-                alert('링크가 클립보드에 복사되었습니다!')
-            }
-        } catch (err) {
-            console.error('Share failed:', err)
-        } finally {
-            sendGAEvent('share_book', {
-                book_id: book.id,
-                book_title: book.title,
-                method: typeof navigator.share === 'function' ? 'native_share' : 'clipboard'
-            })
-        }
-
-
+        sendGAEvent('share_book', {
+            book_id: book.id,
+            book_title: book.title,
+            method: result.method,
+        })
     }
 
     const generateKyoboDeepLink = (isbn: string) => {
@@ -539,7 +539,12 @@ export default function BookDetailClient({
                             </button>
                         ) : (
                             <button
-                                onClick={() => router.push('/auth/signup')}
+                                onClick={() => {
+                                    persistAuthReturnContext({
+                                        returnUrl: window.location.pathname + window.location.search,
+                                    })
+                                    router.push('/auth/signup')
+                                }}
                                 className="p-2 flex items-center justify-center group -mr-2"
                                 aria-label="로그인"
                             >
@@ -621,7 +626,7 @@ export default function BookDetailClient({
                             </h1>
 
                             <div className="flex flex-col gap-0.5 text-gray-600 font-medium text-base mb-5">
-                                <span>{book.author || '정보 없음'}</span>
+                                <span>{formatAuthorDisplay(book.author) || '정보 없음'}</span>
                                 <span className="text-gray-400 text-sm">{book.publisher || '정보 없음'}</span>
                             </div>
 
@@ -688,16 +693,6 @@ export default function BookDetailClient({
                                                                 {normalizedStatus.status}
                                                             </span>
                                                         )}
-                                                        {isOwnedWithoutCallno && libraryHomepage && (
-                                                            <a
-                                                                href={libraryHomepage}
-                                                                target="_blank"
-                                                                rel="noopener noreferrer"
-                                                                className="text-xs font-semibold text-amber-700 underline underline-offset-4"
-                                                            >
-                                                                도서관 홈페이지 확인 ↗
-                                                            </a>
-                                                        )}
                                                     </>
                                                 )}
                                             </div>
@@ -727,7 +722,7 @@ export default function BookDetailClient({
                                                         handleGuestLibraryChange();
                                                         return;
                                                     }
-                                                    sendGAEvent('click_library_cta', { source: 'book_detail', authenticated: true });
+                                                    sendGAEvent('click_library_cta', { entry_point: 'book_detail', authenticated: true });
                                                     open();
                                                 }}
                                                 className="-mx-2 px-2 py-2.5 w-[calc(100%+1rem)] min-h-[52px] text-left flex items-center justify-between rounded-xl active:bg-gray-50 active:scale-[0.99] transition-all cursor-pointer outline-none focus:outline-none"
@@ -983,13 +978,16 @@ export default function BookDetailClient({
                 isOpen={isLoginModalOpen}
                 onClose={() => {
                     setIsLoginModalOpen(false)
-                    if (typeof window !== 'undefined') {
-                        sessionStorage.removeItem('pendingAction')
-                        sessionStorage.removeItem('returnUrl')
-                    }
+                    clearAuthReturnContext()
                 }}
                 title={loginModalProps.title}
                 description={loginModalProps.description}
+            />
+
+            <Toast
+                message={toastMessage}
+                isVisible={!!toastMessage}
+                onClose={() => setToastMessage('')}
             />
 
             {/* WIP 미리보기 모달 (미노출 처리) */}

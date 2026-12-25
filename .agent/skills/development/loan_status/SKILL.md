@@ -23,19 +23,23 @@
 - **API 한도 방어 캐싱**:
   - `대출가능` / `대출중`: 백엔드 인메모리 **10분 TTL** (`CACHE_TTL = 10m`)
   - `미소장`: 백엔드 인메모리 **24시간 TTL** (`NOT_HELD_CACHE_TTL = 24h`)
-  - On-Demand 청구기호: **24시간 인메모리 캐시** (`CALLNO_CACHE_TTL = 24h`) + 조회 성공 시 백그라운드에서 Supabase `book_library_info`에 자동 UPSERT(점진적 DB 축적)
-- **On-Demand 실물 청구기호 조회 (`fetch_callno_on_demand`, `include_callno=True`)**:
-  - 도서 상세 단건(또는 3권 이하) 요청에서 `status in ("대출가능", "대출중")`이나 DB에 청구기호가 없을 때 정보나루 `itemSrch` API를 1회 호출합니다.
+  - On-Demand 청구기호:
+    - 조회 성공 시 **24시간 인메모리 캐시** (`CALLNO_CACHE_TTL = 24h`) + 백그라운드에서 Supabase `book_library_info`에 자동 UPSERT(점진적 DB 축적)
+    - 정상 조회 후 미제공(`None`) 시 **30분 단기 캐시** (`CALLNO_EMPTY_CACHE_TTL = 30m`, 신간/사후 반영 자동 복구)
+    - 정보나루 일시 오류/한도초과(`errCode`) 또는 타임아웃 시에는 `None`을 캐싱하지 않아 즉시 재시도 가능하도록 방어
+- **On-Demand 실물 청구기호 조회 + 웹 통합검색 하이브리드 폴백 (`fetch_callno_on_demand`, `backend/services/web_callno_fallback.py`)**:
+  - 도서 상세 단건(또는 3권 이하) 요청에서 `status in ("대출가능", "대출중")`이나 DB에 청구기호가 없을 때 정보나루 `itemSrch` API를 1차 호출합니다.
   - **필수 파라미터**: `type=ALL`을 반드시 포함합니다. (누락 시 정보나루가 `{"errCode": "periodErr"}` 반환)
   - **`class_no` 폴백**: `callNumbers` 내부가 아닌 상위 `doc["class_no"]`에 내려오는 도서관이 많으므로 `cn.get("class_no") or doc.get("class_no")` 순서로 추출합니다.
   - **별치기호 정제**: `separate_shelf_name`이 4자 이하 짧은 기호(`그`, `아`, `유`)면 `name` 우선, 긴 설명문(`엄마와어린이(별치 JM)`)이면 `separate_shelf_code`(`JM`) 우선 사용 후 `^E([가-힣])` 내부 영문 접두어를 제거합니다.
+  - **2차 웹 통합검색 폴백 (`fetch_callno_from_library_web`)**: `itemSrch`에서 청구기호가 누락되거나 API 오류가 발생했을 때, 주요 공공도서관 표준 솔루션(서울시교육청 `*.sen.go.kr` 등 WhaleSoft v1/v2, 지자체 표준 `plusSearchResultList.do` Ecomedia 계열)에서 ISBN 13자리 1:1 일치 도서의 청구기호를 추출합니다.
 - **필터링**: ISBN이 없는 도서는 API를 호출하지 않고 즉시 `미소장`으로 처리합니다.
 
 ### 3. 프론트엔드 처리 원칙 (`frontend/components/BookItem.tsx`, `frontend/app/book/[id]/BookDetailClient.tsx`)
 - **비로그인 전면 개방**: 로그인 여부와 무관하게 사용자가 도서관을 선택(`localStorage` 저장)하면 목록·상세 모두에서 실시간 대출 가능 여부를 즉시 조회·노출합니다.
 - **실시간 응답 최우선 (청구기호 부재 시 강제 미소장 덮어쓰기 금지)**:
   - DB(`book_library_info`)에 청구기호가 없더라도 전국 도서관 실시간 응답(`loanStatus`)을 최우선 반영합니다.
-  - 도서 상세에서 `대출가능`/`대출중`이나 청구기호가 미제공된 도서관인 경우, 대출 상태 배지와 함께 `"청구기호 미제공"` + 도서관 홈페이지 외부 링크(`library_homepage`)를 노출합니다.
+  - 도서 상세에서 `대출가능`/`대출중`이나 최종적으로 청구기호가 미제공된 경우, 대출 상태 배지와 함께 `"청구기호 미제공"` 텍스트만 단정하게 노출합니다 (`도서관 홈페이지 확인` 외부 링크 버튼 미노출).
 - **UI 정규화 (Normalization)**: 백엔드의 다양한 에러 상태(`시간초과`, `확인불가`, `확인중`)는 `"확인중"`으로 정규화하며, 목록/상세 UI에서 `"확인중"` 상태일 때는 배지를 숨깁니다.
 - **데이터 페칭 & 캐싱**: `react-query`로 목록은 페이지 단위(24권) Batch Fetch(`includeCallno: false`), 상세는 단건 Fetch(`includeCallno: true`), `staleTime: 5분`, `retry: 1`을 유지합니다.
 

@@ -9,30 +9,14 @@ import BookCard from './BookCard'
 import { sendGAEvent } from '@/lib/analytics'
 import { isValidCoverImage } from '@/lib/utils/image'
 import { getCurationMoreLink } from '@/lib/utils/curation-link'
-import { parseCurationTags, isGradeTag } from '@/lib/utils/curation-filter'
+import {
+  WINTER_VACATION_TABS,
+  filterBooksForWinterTab,
+  resetHorizontalScroll,
+  type WinterTab,
+} from '@/lib/utils/curation-filter'
 
-export interface WinterTab {
-  id: string
-  label: string
-  gradeTags: string[]
-}
-
-export const WINTER_VACATION_TABS: WinterTab[] = [
-  { id: 'toddler', label: '유아', gradeTags: [] },
-  { id: 'grade-1-2', label: '초등 1~2학년', gradeTags: ['초등1학년', '초등2학년'] },
-  { id: 'grade-3-4', label: '초등 3~4학년', gradeTags: ['초등3학년', '초등4학년'] },
-  { id: 'grade-5-6', label: '초등 5~6학년', gradeTags: ['초등5학년', '초등6학년'] },
-]
-
-function filterBooksForWinterTab(books: Book[], tab: WinterTab): Book[] {
-  return books.filter((book) => {
-    const tags = parseCurationTags(book.curation_tag)
-    if (tab.gradeTags.length === 0) {
-      return !tags.some((t) => isGradeTag(t))
-    }
-    return tab.gradeTags.some((g) => tags.includes(g))
-  })
-}
+export { WINTER_VACATION_TABS, filterBooksForWinterTab, type WinterTab }
 
 interface WinterVacationShowcaseProps {
   initialTab?: string
@@ -41,7 +25,7 @@ interface WinterVacationShowcaseProps {
 }
 
 export default function WinterVacationShowcase({
-  initialTab = 'toddler',
+  initialTab = 'all',
   initialBooks = [],
   bgColor = 'bg-white',
 }: WinterVacationShowcaseProps) {
@@ -92,6 +76,11 @@ export default function WinterVacationShowcase({
     [visibleTabs, activeTabId]
   )
 
+  // 탭 전환으로 도서 DOM이 실제로 교체된 직후 슬라이더를 즉시 맨 앞(left: 0)으로 초기화
+  useEffect(() => {
+    resetHorizontalScroll(sliderRef.current)
+  }, [currentTab?.id])
+
   // 전체 유효 도서가 7권 미만이거나 노출 가능한 탭이 없으면 섹션 미노출
   if (validBooks.length < 7 || !currentTab) {
     return null
@@ -112,9 +101,7 @@ export default function WinterVacationShowcase({
       setActiveTabId(tab.id)
     })
 
-    if (sliderRef.current) {
-      sliderRef.current.scrollTo({ left: 0, behavior: 'smooth' })
-    }
+    resetHorizontalScroll(sliderRef.current)
   }
 
   const scrollSlider = (direction: 'left' | 'right') => {
@@ -132,16 +119,16 @@ export default function WinterVacationShowcase({
         {/* 섹션 헤더 (2단 타이틀, 이모지 없음) */}
         <div className="mb-6 px-2">
           <span className="text-[13px] font-semibold text-gray-500 tracking-tight">
-            서울시교육청어린이도서관이 고른 학년별 필독서
+            서울시교육청 어린이도서관이 고른 겨울방학 필독서
           </span>
           <h2 className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight leading-tight mt-1">
             2026 겨울방학 추천도서
           </h2>
         </div>
 
-        {/* 가로 스크롤 학년 탭 바 (+ 전체 보기 '>' 버튼) */}
+        {/* 가로 스크롤 학년 탭 바 */}
         <div className="overflow-x-auto scrollbar-hide -mx-4 mb-6">
-          <div className="flex items-center gap-2 pb-1 pl-6 w-max min-w-full">
+          <div className="flex items-center gap-2 pb-1 pl-6 pr-6 w-max min-w-full">
             {visibleTabs.map((tab) => {
               const isActive = tab.id === currentTab.id
               return (
@@ -158,17 +145,6 @@ export default function WinterVacationShowcase({
                 </button>
               )
             })}
-
-            {/* 겨울방학 전체 도서 더보기 '>' 아이콘 버튼 */}
-            <Link
-              href={viewMoreUrl}
-              onClick={() => sendGAEvent('click_winter_showcase_more_chip')}
-              className="shrink-0 w-10 h-10 rounded-full bg-white border border-gray-200/80 flex items-center justify-center text-gray-400 active:text-gray-900 active:bg-gray-100 transition-all cursor-pointer active:scale-95 shadow-sm"
-              aria-label="2026 겨울방학 추천도서 전체보기"
-            >
-              <ChevronRight className="w-5 h-5" />
-            </Link>
-            <div className="shrink-0 w-2" aria-hidden="true" />
           </div>
         </div>
 
@@ -187,7 +163,7 @@ export default function WinterVacationShowcase({
             {/* 슬라이더 컨테이너 */}
             <div
               ref={sliderRef}
-              className="overflow-x-auto scrollbar-hide -mx-4 scroll-smooth"
+              className="overflow-x-auto scrollbar-hide -mx-4"
             >
               <div className="flex gap-2.5 sm:gap-4 pb-4 items-stretch pl-6 w-max min-w-full">
                 {currentBooks.map((book, idx) => (

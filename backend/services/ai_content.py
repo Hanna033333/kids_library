@@ -6,6 +6,7 @@ apply_feedback_with_gemini()   : 관리자 피드백 반영 재생성
 generate_fallback_content()    : Gemini 불가 시 로컬 DB 기반 폴백
 """
 
+import asyncio
 import datetime
 import json
 import re
@@ -71,7 +72,8 @@ def normalize_caption_intro(caption: str) -> str:
     return caption.strip()
 
 
-GEMINI_MODEL_CANDIDATES = ("gemini-3.5-flash", "gemini-3-flash-preview", "gemini-2.5-flash", "gemini-flash-latest")
+GEMINI_MODEL_CANDIDATES = ("gemini-2.5-flash", "gemini-3-flash-preview", "gemini-flash-latest")
+GEMINI_REQUEST_TIMEOUT_SEC = 20
 
 
 def _configure_gemini():
@@ -196,7 +198,10 @@ def generate_ai_threads_content(
                 model_name,
                 generation_config={"response_mime_type": "application/json"},
             )
-            response = model.generate_content(prompt)
+            response = model.generate_content(
+                prompt,
+                request_options={"timeout": GEMINI_REQUEST_TIMEOUT_SEC},
+            )
             res_data = json.loads(response.text)
             if not res_data.get("caption") or len(res_data.get("card_descriptions", [])) < 5:
                 raise ValueError("Invalid response structure")
@@ -286,7 +291,11 @@ async def apply_feedback_with_gemini(
                 model_name,
                 generation_config={"response_mime_type": "application/json"},
             )
-            response = model.generate_content(prompt)
+            response = await asyncio.to_thread(
+                model.generate_content,
+                prompt,
+                request_options={"timeout": GEMINI_REQUEST_TIMEOUT_SEC},
+            )
             res_data = json.loads(response.text)
             if not res_data.get("caption") or len(res_data.get("card_descriptions", [])) < 3:
                 raise ValueError("Invalid response structure")
@@ -552,7 +561,10 @@ def generate_ai_maker_story(
                 model_name,
                 generation_config={"response_mime_type": "application/json"},
             )
-            response = model.generate_content(prompt)
+            response = model.generate_content(
+                prompt,
+                request_options={"timeout": GEMINI_REQUEST_TIMEOUT_SEC},
+            )
             res_data = json.loads(response.text)
             if not res_data.get("caption"):
                 raise ValueError("Invalid maker story response structure")
@@ -613,7 +625,11 @@ async def apply_maker_story_feedback_with_gemini(
                 model_name,
                 generation_config={"response_mime_type": "application/json"},
             )
-            response = model.generate_content(prompt)
+            response = await asyncio.to_thread(
+                model.generate_content,
+                prompt,
+                request_options={"timeout": GEMINI_REQUEST_TIMEOUT_SEC},
+            )
             res_data = json.loads(response.text)
             if not res_data.get("caption"):
                 raise ValueError("Invalid maker story feedback response structure")

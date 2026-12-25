@@ -116,7 +116,7 @@ async def get_loan_status(
     def _fetch_books_and_callnos():
         return (
             supabase.table("childbook_items")
-            .select("id, isbn, book_library_info(library_name, callno)")
+            .select("id, title, isbn, book_library_info(library_name, callno)")
             .in_("id", book_ids)
             .execute()
         )
@@ -176,9 +176,16 @@ async def get_loan_status(
         for book in books_data.data:
             b_id = book["id"]
             isbn = (book.get("isbn") or "").strip()
+            title = (book.get("title") or "").strip()
             st = loan_statuses.get(b_id, {}).get("status")
             if isbn and st in ("대출가능", "대출중") and b_id not in callno_map:
-                on_demand_callno = await fetch_callno_on_demand(isbn, resolved_lib_code)
+                on_demand_callno = await fetch_callno_on_demand(
+                    isbn,
+                    resolved_lib_code,
+                    title=title,
+                    library_name=resolved_lib_name,
+                    library_homepage=library_homepage,
+                )
                 if on_demand_callno:
                     loan_statuses[b_id] = {**loan_statuses[b_id], "callno": on_demand_callno}
                     background_tasks.add_task(_cache_callno_to_db, b_id, resolved_lib_name, on_demand_callno)

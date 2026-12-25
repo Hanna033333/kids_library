@@ -272,7 +272,7 @@ export async function getBooksByTag(tagName: string, limit: number = 7, client?:
 
     const { data, error } = await visibleBooks(supabase, selectFields)
         .or(orFilter)
-        .order('confidence_score', { ascending: false }) // 신뢰도 높은 순 우선
+        .order('confidence_score', { ascending: false, nullsFirst: false }) // 신뢰도 높은 순 우선 (NULL 후순위)
         .limit(limit)
 
     if (error) {
@@ -309,7 +309,7 @@ export async function getBooksByTopicTag(
         const { data } = await visibleBooks(supabase, selectFields)
             .ilike('curation_tag', `%${cleanTag}%`)
             .ilike('curation_tag', `%${gradeTag}%`)
-            .order('confidence_score', { ascending: false })
+            .order('confidence_score', { ascending: false, nullsFirst: false })
             .limit(limit)
 
         if (data && data.length > 0) {
@@ -324,7 +324,7 @@ export async function getBooksByTopicTag(
         const { data } = await visibleBooks(supabase, selectFields)
             .ilike('curation_tag', `%${cleanTag}%`)
             .in('age', ageList)
-            .order('confidence_score', { ascending: false })
+            .order('confidence_score', { ascending: false, nullsFirst: false })
             .limit(limit * 2)
 
         if (data && data.length > 0) {
@@ -338,7 +338,7 @@ export async function getBooksByTopicTag(
         const remaining = limit - results.length
         const { data } = await visibleBooks(supabase, selectFields)
             .ilike('curation_tag', `%${cleanTag}%`)
-            .order('confidence_score', { ascending: false })
+            .order('confidence_score', { ascending: false, nullsFirst: false })
             .limit(limit * 2)
 
         if (data && data.length > 0) {
@@ -431,13 +431,29 @@ export async function getAvailableAgesForCuration(
 }
 
 /**
+ * 도서 상세 등 UI 노출용 저자 구분자 정규화 헬퍼 (;, │, | 등을 ' | '로 통일)
+ */
+export function formatAuthorDisplay(authorStr?: string | null): string {
+    if (!authorStr) return ''
+    return authorStr
+        .replace(/\s*[;|│；]\s*/g, ' | ')
+        .replace(/\s{2,}/g, ' ')
+        .trim()
+}
+
+/**
  * 저자 필드에서 주 저자명 정제 추출 헬퍼 (예: "백희나 글, 그림" -> "백희나")
  */
 export function cleanAuthorName(authorStr?: string | null): string {
     if (!authorStr) return ''
-    const firstPart = authorStr.split(/[,|/│]/)[0].trim()
-    const cleaned = firstPart.replace(/\s*(글|그림|지음|저|옮김|역|글·그림|글\/그림|원작).*$/g, '').trim()
-    return cleaned || firstPart
+    const firstPart = authorStr.split(/[,|/;│；]/)[0].trim()
+    const withoutPrefix = firstPart
+        .replace(/^(글·그림|그림·글|글\/그림|글|그림|지음|저|옮김|역|원작)\s*:\s*/g, '')
+        .trim()
+    const cleaned = withoutPrefix
+        .replace(/\s*(글·그림|그림·글|글\/그림|글|그림|지음|저|옮김|역|원작).*$/g, '')
+        .trim()
+    return cleaned || withoutPrefix || firstPart
 }
 
 /**

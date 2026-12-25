@@ -11,6 +11,7 @@ import { LogIn, User, Search, Share2, Home, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import PageHeader from "@/components/PageHeader";
 import { sendGAEvent } from "@/lib/analytics";
+import { shareLink, buildBookListShareUrl, buildBookListShareTitle } from "@/lib/utils/share";
 import UserAvatar from "@/components/UserAvatar";
 import Toast from "@/components/ui/Toast";
 import FilterBar from "@/components/FilterBar";
@@ -20,6 +21,7 @@ import { ALL_TAXONOMY } from "@/lib/constants/taxonomy";
 import { cleanCurationTag } from "@/lib/utils/curation-filter";
 import { getAgeGroupKey } from "@/lib/utils/age";
 import { PageLoader } from "@/components/ui/PageLoader";
+import { persistAuthReturnContext } from "@/lib/inapp-browser";
 
 interface BooksPageClientProps {
     overrideCuration?: string;
@@ -46,8 +48,15 @@ export default function BooksPageClient({ overrideCuration, overrideAge, initial
     const router = useRouter();
     const searchParams = useSearchParams();
 
-    // URL에서 초기 상태 읽기 (teen → 13+ 정규화, 학년 태그 정규화)
-    const normalizeAge = (age: string) => age === "teen" ? "13+" : age;
+    // URL에서 초기 상태 읽기 (teen → 13+ 정규화, all → 빈 값 정규화, 학년 태그 정규화)
+    const safeDecode = (val: string) => {
+        try {
+            return decodeURIComponent(val);
+        } catch {
+            return val;
+        }
+    };
+    const normalizeAge = (age: string) => (age === "teen" ? "13+" : age === "all" ? "" : age);
     const normalizeGradeTag = (tag: string) => {
         if (!tag || tag === 'all') return '';
         const match = tag.match(/초등\s*(\d)학년|초등학교\s*(\d)학년|(\d)학년/);
@@ -83,12 +92,13 @@ export default function BooksPageClient({ overrideCuration, overrideAge, initial
     const rawRouteCuration = overrideCuration || searchParams.get('curation') || "";
     const parsedRouteCuration = parseCurationParams(rawRouteCuration);
     const routeSearchQuery = searchParams.get('q') || "";
-    const routeAuthorFilter = searchParams.get('author') ? decodeURIComponent(searchParams.get('author')!) : "";
+    const routeAuthorFilter = searchParams.get('author') ? safeDecode(searchParams.get('author')!) : "";
     const routeAgeFilter = normalizeAge(overrideAge || searchParams.get('age') || parsedRouteCuration.extraAge || "");
     const routeCurationFilter = parsedRouteCuration.cleanTag;
-    const rawRouteTag = searchParams.get('tag') ? decodeURIComponent(searchParams.get('tag')!) : parsedRouteCuration.extraTag;
+    const rawRouteTag = searchParams.get('tag') ? safeDecode(searchParams.get('tag')!) : parsedRouteCuration.extraTag;
     const routeTagFilter = normalizeGradeTag(rawRouteTag);
-    const routeSortFilter = searchParams.get('sort') || parsedRouteCuration.extraSort || (routeCurationFilter && !NON_AI_CURATIONS.includes(routeCurationFilter) ? 'confidence_score_desc' : 'title');
+    const defaultSortForCuration = routeCurationFilter && !NON_AI_CURATIONS.includes(routeCurationFilter) ? 'confidence_score_desc' : 'title';
+    const routeSortFilter = searchParams.get('sort') || parsedRouteCuration.extraSort || defaultSortForCuration;
 
     const [searchQuery, setSearchQuery] = useState(routeSearchQuery);
     const [authorFilter, setAuthorFilter] = useState(routeAuthorFilter);
@@ -146,15 +156,25 @@ export default function BooksPageClient({ overrideCuration, overrideAge, initial
         const newParams = new URLSearchParams(window.location.search);
 
         Object.entries(params).forEach(([key, value]) => {
-            if (value && value !== "전체") {
+            // 슬러그 기반 라우트(/collections/curation/[tag], /collections/age/[age])에서는 경로에 이미 포함된 파라미터 중복 추가 방지
+            if (key === 'curation' && overrideCuration && value === overrideCuration) {
+                newParams.delete('curation');
+                return;
+            }
+            if (key === 'age' && overrideAge && value === normalizeAge(overrideAge)) {
+                newParams.delete('age');
+                return;
+            }
+            if (value && value !== "전체" && value !== "all") {
                 newParams.set(key, value);
             } else {
                 newParams.delete(key);
             }
         });
 
-        router.replace(`?${newParams.toString()}`, { scroll: false });
-    }, [router]);
+        const nextQuery = newParams.toString();
+        router.replace(nextQuery ? `${window.location.pathname}?${nextQuery}` : window.location.pathname, { scroll: false });
+    }, [router, overrideCuration, overrideAge]);
 
     // URL 파라미터 변경 시 상태 동기화 (브라우저 뒤로가기/앞으로가기 대응)
     useEffect(() => {
@@ -165,15 +185,18 @@ export default function BooksPageClient({ overrideCuration, overrideAge, initial
         setTagFilter(routeTagFilter);
         setSortFilter(routeSortFilter);
 
-        if (routeAuthorFilter || routeCurationFilter || routeAgeFilter) {
+        if (routeSearchQuery) {
+            setIsSearchVisible(true);
+        } else if (routeAuthorFilter || routeCurationFilter || routeAgeFilter) {
             setIsSearchVisible(false);
-        } else if (routeSearchQuery || (!routeCurationFilter && !routeAgeFilter && !routeTagFilter && !routeAuthorFilter)) {
+        } else if (!routeCurationFilter && !routeAgeFilter && !routeTagFilter && !routeAuthorFilter) {
             setIsSearchVisible(true);
         }
     }, [routeSearchQuery, routeAuthorFilter, routeAgeFilter, routeCurationFilter, routeTagFilter, routeSortFilter]);
 
     // 도서 리스트 진입 시, 로그인 유저의 선호 연령대가 설정되어 있고 URL에 age가 없으면 해당 연령대 필터를 기본값으로 자동 선택
-    // 단, 큐레이션 진입 시 해당 큐레이션에 선호 연령대 도서가 0권이면 필터를 걸지 않고 전체 연령으로 노출 + 토스트 안내
+    // 단, 공유 링크(utm_source=share)로 진입한 경우에는 공유자가 선택한 필터 상태(전체 연령 포함)를 그대로 보존한다.
+    // 또한 큐레이션 진입 시 해당 큐레이션에 선호 연령대 도서가 0권이면 필터를 걸지 않고 전체 연령으로 노출 + 토스트 안내
     const initialAgeAppliedRef = useRef(false);
     useEffect(() => {
         if (authLoading || initialAgeAppliedRef.current) return;
@@ -185,7 +208,8 @@ export default function BooksPageClient({ overrideCuration, overrideAge, initial
 
         initialAgeAppliedRef.current = true;
 
-        if (user && preferredChildAge && !routeAgeFilter && !overrideAge && !searchParams.get('age') && !isTextbook) {
+        const isSharedEntry = searchParams.get('utm_source') === 'share';
+        if (user && preferredChildAge && !isSharedEntry && !routeAgeFilter && !overrideAge && !searchParams.get('age') && !isTextbook) {
             if (curationFilter && availableAgesForCuration && !availableAgesForCuration.includes(preferredChildAge)) {
                 const ageLabel = AGE_LABELS[preferredChildAge] ?? preferredChildAge;
                 setToastMessage(`${ageLabel} 도서가 없어 전체 연령으로 보여드려요`);
@@ -302,57 +326,62 @@ export default function BooksPageClient({ overrideCuration, overrideAge, initial
             return stripEmoji(curationFilter);
         }
 
-        // 4. 연령별 및 검색 타이틀
+        // 4. 검색 및 연령별 타이틀
+        if (searchQuery) return '도서 검색';
         if (ageFilter === '0-3') return '0~3세 추천 도서';
         if (ageFilter === '4-7') return '4~7세 추천 도서';
         if (ageFilter === '8-12') return '8~12세 추천 도서';
         if (ageFilter === 'teen' || ageFilter === '13+') return '13세 이상 추천 도서';
-        if (searchQuery) return '도서 검색';
         return '도서 검색';
     };
 
+    const canShareList = Boolean(curationFilter || ageFilter || tagFilter || searchQuery.trim() || authorFilter);
+
     const handleShareCuration = async () => {
+        if (!canShareList) return;
+
         const curationTitle = getPageTitle();
-        let shareUrl = '';
-        let shareText = '';
+        const currentDefaultSort = curationFilter && !NON_AI_CURATIONS.includes(curationFilter) ? 'confidence_score_desc' : 'title';
+        const shareUrl = buildBookListShareUrl({
+            origin: window.location.origin,
+            pathname: window.location.pathname,
+            curation: curationFilter || undefined,
+            age: ageFilter || undefined,
+            tag: tagFilter || undefined,
+            q: searchQuery || undefined,
+            author: authorFilter || undefined,
+            sort: sortFilter || undefined,
+            defaultSort: currentDefaultSort,
+        });
+        const shareTitle = buildBookListShareTitle({
+            baseTitle: curationTitle,
+            age: ageFilter || undefined,
+            tag: tagFilter || undefined,
+            q: searchQuery || undefined,
+        });
 
-        if (curationFilter) {
-            const isSlugPath = window.location.pathname.startsWith('/collections/curation/');
-            const baseQuery = isSlugPath ? '' : `curation=${encodeURIComponent(curationFilter)}&`;
-            shareUrl = `${window.location.origin}${window.location.pathname}?${baseQuery}utm_source=share&utm_medium=social&utm_campaign=curation_${encodeURIComponent(curationFilter)}`;
-            shareText = `우리 아이에게 딱 맞는 [${curationTitle}] 도서 리스트예요. 내 주변 도서관 대출 가능 여부까지 바로 확인해 보세요!`;
-        } else if (ageFilter) {
-            const isAgePath = window.location.pathname.startsWith('/collections/age/');
-            const baseQuery = isAgePath ? '' : `age=${encodeURIComponent(ageFilter)}&`;
-            shareUrl = `${window.location.origin}${window.location.pathname}?${baseQuery}utm_source=share&utm_medium=social&utm_campaign=age_${encodeURIComponent(ageFilter)}`;
-            shareText = `우리 아이 나이에 딱 맞는 [${curationTitle}] 리스트예요. 내 주변 도서관 대출 가능 여부까지 바로 확인해 보세요!`;
-        } else {
-            return;
+        const result = await shareLink({
+            title: shareTitle,
+            url: shareUrl,
+        });
+
+        if (!result.completed) return;
+
+        if (result.method === 'clipboard') {
+            setToastMessage('추천 리스트 링크가 복사되었습니다! 단톡방에 공유해 보세요.');
         }
 
-        const shareData = {
-            title: `책자리 - ${curationTitle}`,
-            text: shareText,
-            url: shareUrl
-        }
-
-        try {
-            if (typeof navigator.share === 'function') {
-                await navigator.share(shareData)
-            } else {
-                await navigator.clipboard.writeText(shareUrl)
-                setToastMessage('추천 리스트 링크가 복사되었습니다! 단톡방에 공유해 보세요.')
-            }
-            sendGAEvent('share_curation_list', {
-                curation_tag: curationFilter || undefined,
-                age_tag: ageFilter || undefined,
-                curation_title: curationTitle,
-                method: typeof navigator.share === 'function' ? 'native_share' : 'clipboard'
-            })
-        } catch (err) {
-            console.error('Share failed:', err)
-        }
-    }
+        sendGAEvent('share_curation_list', {
+            curation_tag: curationFilter || undefined,
+            age_tag: ageFilter || undefined,
+            grade_tag: tagFilter || undefined,
+            search_term: searchQuery.trim() || undefined,
+            author: authorFilter || undefined,
+            sort: sortFilter !== currentDefaultSort ? sortFilter : undefined,
+            curation_title: curationTitle,
+            method: result.method,
+        });
+    };
 
     // 서버 첫 페이지는 큐레이션·정렬이 같고 추가 필터가 없을 때만 전달한다.
     const isRouteStateSynced =
@@ -398,7 +427,12 @@ export default function BooksPageClient({ overrideCuration, overrideAge, initial
                             </button>
                         ) : (
                             <button
-                                onClick={() => router.push('/auth/signup')}
+                                onClick={() => {
+                                    persistAuthReturnContext({
+                                        returnUrl: window.location.pathname + window.location.search,
+                                    });
+                                    router.push('/auth/signup');
+                                }}
                                 className="hover:text-gray-900 transition-colors p-1 flex items-center justify-center group"
                                 aria-label="로그인"
                             >
@@ -456,12 +490,12 @@ export default function BooksPageClient({ overrideCuration, overrideAge, initial
                         />
                     }
                     toolbarRightSlot={
-                        curationFilter ? (
+                        canShareList ? (
                             <button
                                 type="button"
                                 onClick={handleShareCuration}
                                 className="w-9 h-9 flex items-center justify-center rounded-full bg-white text-gray-700 border border-gray-200/90 active:bg-gray-50 active:scale-95 transition-all cursor-pointer outline-none focus:outline-none"
-                                aria-label="큐레이션 리스트 공유하기"
+                                aria-label="도서 리스트 공유하기"
                             >
                                 <Share2 className="w-4 h-4" />
                             </button>

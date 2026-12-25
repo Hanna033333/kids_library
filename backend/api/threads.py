@@ -326,8 +326,8 @@ def select_five_books(curation_tag: str) -> List[dict]:
         or_filter = f'curation_tag.eq."{curation_tag}",curation_tag.like."{curation_tag},%",curation_tag.eq."#{curation_tag}",curation_tag.like."#{curation_tag},%"'
         query = query.or_(or_filter)
 
-    # AI 태깅 신뢰도 높은 순으로 정렬
-    query = query.order("confidence_score", desc=True)
+    # AI 태깅 신뢰도 높은 순으로 정렬 (NULL 후순위)
+    query = query.order("confidence_score", desc=True, nullsfirst=False)
     
     result = query.execute()
     books = result.data if result.data else []
@@ -343,7 +343,7 @@ def select_five_books(curation_tag: str) -> List[dict]:
             book_ids = [b["id"] for b in books]
             fallback_query = fallback_query.not_.in_("id", book_ids)
         # 전국 대출수(national_loan_count desc) 기준 우수 도서를 엄선하여 폴백 보충
-        fallback_query = fallback_query.order("national_loan_count", desc=True).limit(needed)
+        fallback_query = fallback_query.order("national_loan_count", desc=True, nullsfirst=False).limit(needed)
         fallback_result = fallback_query.execute()
         if fallback_result.data:
             books.extend(fallback_result.data)
@@ -392,13 +392,15 @@ async def process_telegram_feedback(feedback_text: str):
     tz_kst = datetime.timezone(datetime.timedelta(hours=9))
     today_str = datetime.datetime.now(tz_kst).strftime("%Y-%m-%d")
     
-    db_result = supabase.table("threads_feeds")\
-        .select("*")\
-        .eq("is_approved", False)\
-        .gte("created_at", f"{today_str}T00:00:00+09:00")\
-        .order("id", desc=True)\
-        .limit(1)\
+    db_result = await asyncio.to_thread(
+        lambda: supabase.table("threads_feeds")
+        .select("*")
+        .eq("is_approved", False)
+        .gte("created_at", f"{today_str}T00:00:00+09:00")
+        .order("id", desc=True)
+        .limit(1)
         .execute()
+    )
         
     if not db_result.data:
         print("⚠️ 피드백을 반영할 오늘자 미승인 피드 레코드가 존재하지 않습니다.")
@@ -430,9 +432,11 @@ async def process_telegram_feedback(feedback_text: str):
             await send_telegram_message(alert_msg)
             return
 
-        supabase.table("threads_feeds").update({
-            "content": new_story["caption"],
-        }).eq("id", feed_id).execute()
+        await asyncio.to_thread(
+            lambda: supabase.table("threads_feeds").update({
+                "content": new_story["caption"],
+            }).eq("id", feed_id).execute()
+        )
 
         backend_url = get_backend_url()
         confirm_url = _build_admin_url(backend_url, "/api/threads/approve", feed_id, sign_action("approve", feed_id))
@@ -447,7 +451,9 @@ async def process_telegram_feedback(feedback_text: str):
 
     await send_telegram_message("⏳ <b>피드백을 반영하여 카드뉴스 텍스트를 수정하고 있습니다. 잠시만 기다려 주세요...</b>")
     
-    books_result = supabase.table("childbook_items").select("*").in_("id", book_ids).execute()
+    books_result = await asyncio.to_thread(
+        lambda: supabase.table("childbook_items").select("*").in_("id", book_ids).execute()
+    )
     books_data = books_result.data if books_result.data else []
     
     id_map = {b["id"]: b for b in books_data}
@@ -473,10 +479,12 @@ async def process_telegram_feedback(feedback_text: str):
         await send_telegram_message(alert_msg)
         return
         
-    supabase.table("threads_feeds").update({
-        "content": new_content["caption"],
-        "card_descriptions": new_content["card_descriptions"]
-    }).eq("id", feed_id).execute()
+    await asyncio.to_thread(
+        lambda: supabase.table("threads_feeds").update({
+            "content": new_content["caption"],
+            "card_descriptions": new_content["card_descriptions"]
+        }).eq("id", feed_id).execute()
+    )
     
     backend_url = get_backend_url()
     confirm_url = _build_admin_url(backend_url, "/api/threads/approve-text", feed_id, sign_action("approve-text", feed_id))
@@ -503,12 +511,14 @@ async def check_if_listener_should_run() -> bool:
         tz_kst = datetime.timezone(datetime.timedelta(hours=9))
         today_str = datetime.datetime.now(tz_kst).strftime("%Y-%m-%d")
         
-        db_result = supabase.table("threads_feeds")\
-            .select("id")\
-            .eq("is_approved", False)\
-            .gte("created_at", f"{today_str}T00:00:00+09:00")\
-            .limit(1)\
+        db_result = await asyncio.to_thread(
+            lambda: supabase.table("threads_feeds")
+            .select("id")
+            .eq("is_approved", False)
+            .gte("created_at", f"{today_str}T00:00:00+09:00")
+            .limit(1)
             .execute()
+        )
         return bool(db_result.data)
     except Exception as e:
         print(f"❌ 리스너 상태 확인 실패: {e}")
@@ -589,24 +599,27 @@ async def execute_weekly_threads_generation(index: int, curation_tag: Optional[s
     
     # 7-Book Rule 가드레일: 첫 번째 태그 정밀 매칭 기준 7권 이상 확보되지 않은 큐레이션은 스레드 콘텐츠 발행 불가
     from core.taxonomy import check_7_books_exist
-    if not check_7_books_exist(c_tag):
+    has_seven_books = await asyncio.to_thread(check_7_books_exist, c_tag)
+    if not has_seven_books:
         raise ValueError(f"큐레이션 태그 '{c_tag}'는 첫 번째 태그 정밀 매칭 기준 7권 이상 확보되지 않아 스레드 콘텐츠로 발행할 수 없습니다.")
         
-    books = select_five_books(c_tag)
+    books = await asyncio.to_thread(select_five_books, c_tag)
     if len(books) < 5:
         raise ValueError(f"큐레이션 도서가 부족합니다. 최소 5권의 도서가 필요합니다.")
         
     # 다중 워커 레이스 컨디션 방지: AI 호출 직전 및 직후 중복 생성 재검증
     today_str = now_date.strftime("%Y-%m-%d")
-    existing_dup = supabase.table("threads_feeds").select("id")\
-        .eq("curation_tag", c_tag)\
-        .gte("created_at", f"{today_str}T00:00:00+09:00")\
+    existing_dup = await asyncio.to_thread(
+        lambda: supabase.table("threads_feeds").select("id")
+        .eq("curation_tag", c_tag)
+        .gte("created_at", f"{today_str}T00:00:00+09:00")
         .limit(1).execute()
+    )
     if existing_dup.data:
         print(f"⚠️ [스레드 발행] 이미 오늘 생성된 피드(ID: {existing_dup.data[0]['id']})가 존재하여 중복 생성을 건너뜁니다.")
         return existing_dup.data[0]["id"]
 
-    ai_content = generate_ai_threads_content(c_title, c_tag, books)
+    ai_content = await asyncio.to_thread(generate_ai_threads_content, c_title, c_tag, books)
     if ai_content.get("is_fallback"):
         await send_telegram_message(
             "⚠️ <b>[알림]</b> Gemini API 크레딧 소진 또는 연결 오류로 인해 AI 대신 기본 템플릿 텍스트로 시안이 생성되었습니다.\n"
@@ -614,22 +627,26 @@ async def execute_weekly_threads_generation(index: int, curation_tag: Optional[s
         )
 
     # INSERT 직전 2차 중복 검증
-    final_dup = supabase.table("threads_feeds").select("id")\
-        .eq("curation_tag", c_tag)\
-        .gte("created_at", f"{today_str}T00:00:00+09:00")\
+    final_dup = await asyncio.to_thread(
+        lambda: supabase.table("threads_feeds").select("id")
+        .eq("curation_tag", c_tag)
+        .gte("created_at", f"{today_str}T00:00:00+09:00")
         .limit(1).execute()
+    )
     if final_dup.data:
         print(f"⚠️ [스레드 발행] 병렬 생성 감지: 이미 생성된 피드(ID: {final_dup.data[0]['id']})를 재사용합니다.")
         return final_dup.data[0]["id"]
 
-    db_result = supabase.table("threads_feeds").insert({
-        "title": c_title,
-        "content": ai_content["caption"],
-        "curation_tag": c_tag,
-        "book_ids": [b["id"] for b in books],
-        "card_descriptions": ai_content["card_descriptions"],
-        "is_approved": False
-    }).execute()
+    db_result = await asyncio.to_thread(
+        lambda: supabase.table("threads_feeds").insert({
+            "title": c_title,
+            "content": ai_content["caption"],
+            "curation_tag": c_tag,
+            "book_ids": [b["id"] for b in books],
+            "card_descriptions": ai_content["card_descriptions"],
+            "is_approved": False
+        }).execute()
+    )
     
     if not db_result.data:
         raise RuntimeError("Supabase에 피드 데이터를 삽입하는 데 실패했습니다.")
@@ -666,10 +683,12 @@ async def execute_maker_story_generation(
     now_date = target_date or datetime.datetime.now(tz_kst).date()
     today_str = now_date.strftime("%Y-%m-%d")
 
-    existing_dup = supabase.table("threads_feeds").select("id")\
-        .eq("curation_tag", MAKER_STORY_TAG)\
-        .gte("created_at", f"{today_str}T00:00:00+09:00")\
+    existing_dup = await asyncio.to_thread(
+        lambda: supabase.table("threads_feeds").select("id")
+        .eq("curation_tag", MAKER_STORY_TAG)
+        .gte("created_at", f"{today_str}T00:00:00+09:00")
         .limit(1).execute()
+    )
     if existing_dup.data:
         print(f"⚠️ [메이커 스토리] 이미 오늘 생성된 피드(ID: {existing_dup.data[0]['id']})가 존재하여 중복 생성을 건너뜁니다.")
         return existing_dup.data[0]["id"]
@@ -677,30 +696,38 @@ async def execute_maker_story_generation(
     episode = get_weekly_maker_story_episode(target_date=now_date, episode_index=episode_index)
     print(f"✍️ [스레드 발행 파이프라인] 메이커 스토리 생성 시작: EP.{episode['id']} - {episode['title']}")
 
-    story_content = generate_ai_maker_story(episode=episode, target_date=now_date)
+    story_content = await asyncio.to_thread(
+        generate_ai_maker_story,
+        episode=episode,
+        target_date=now_date,
+    )
     if story_content.get("is_fallback"):
         await send_telegram_message(
             "⚠️ <b>[알림]</b> Gemini API 크레딧 소진 또는 연결 오류로 인해 AI 대신 기본 템플릿으로 메이커 스토리 시안이 생성되었습니다.\n"
             "Google AI Studio 크레딧 충전 또는 API 키 갱신이 필요합니다."
         )
 
-    final_dup = supabase.table("threads_feeds").select("id")\
-        .eq("curation_tag", MAKER_STORY_TAG)\
-        .gte("created_at", f"{today_str}T00:00:00+09:00")\
+    final_dup = await asyncio.to_thread(
+        lambda: supabase.table("threads_feeds").select("id")
+        .eq("curation_tag", MAKER_STORY_TAG)
+        .gte("created_at", f"{today_str}T00:00:00+09:00")
         .limit(1).execute()
+    )
     if final_dup.data:
         print(f"⚠️ [메이커 스토리] 병렬 생성 감지: 이미 생성된 피드(ID: {final_dup.data[0]['id']})를 재사용합니다.")
         return final_dup.data[0]["id"]
 
-    db_result = supabase.table("threads_feeds").insert({
-        "title": story_content["title"],
-        "content": story_content["caption"],
-        "curation_tag": MAKER_STORY_TAG,
-        "book_ids": [],
-        "card_descriptions": [],
-        "image_urls": [],
-        "is_approved": False,
-    }).execute()
+    db_result = await asyncio.to_thread(
+        lambda: supabase.table("threads_feeds").insert({
+            "title": story_content["title"],
+            "content": story_content["caption"],
+            "curation_tag": MAKER_STORY_TAG,
+            "book_ids": [],
+            "card_descriptions": [],
+            "image_urls": [],
+            "is_approved": False,
+        }).execute()
+    )
 
     if not db_result.data:
         raise RuntimeError("Supabase에 메이커 스토리 피드 데이터를 삽입하는 데 실패했습니다.")
@@ -826,7 +853,9 @@ async def publish_approved_feed(feed_id: int):
     tz_kst = datetime.timezone(datetime.timedelta(hours=9))
     from services.threads_publisher import publish_carousel_to_threads, publish_text_to_threads, publish_reply_to_threads
     
-    feed_result = supabase.table("threads_feeds").select("*").eq("id", feed_id).execute()
+    feed_result = await asyncio.to_thread(
+        lambda: supabase.table("threads_feeds").select("*").eq("id", feed_id).execute()
+    )
     if not feed_result.data:
         print(f"❌ [즉시 배포] 피드 {feed_id}가 존재하지 않습니다.")
         return
@@ -842,16 +871,18 @@ async def publish_approved_feed(feed_id: int):
         
     # 원자적 선점(Atomic Claim)
     now_str = datetime.datetime.now(tz_kst).isoformat()
-    claim_result = supabase.table("threads_feeds").update({
-        "published_at": now_str
-    }).eq("id", feed_id).is_("published_at", "null").execute()
+    claim_result = await asyncio.to_thread(
+        lambda: supabase.table("threads_feeds").update({
+            "published_at": now_str
+        }).eq("id", feed_id).is_("published_at", "null").execute()
+    )
     
     if not claim_result.data:
         print(f"⚠️ [즉시 배포] 피드 {feed_id}가 이미 발행 중이거나 선점됨")
         return
         
     # 첫 댓글 책자리 전환 링크 구성 및 스모크 테스트
-    reply_text, share_url = _build_reply_text_and_share_url(feed)
+    reply_text, share_url = await asyncio.to_thread(_build_reply_text_and_share_url, feed)
 
     print(f"📣 [즉시 배포] 피드 {feed_id} 즉시 발행 개시 (유형: {'메이커 스토리' if is_maker_story else '큐레이션'})")
     await send_telegram_message(f"📢 <b>[즉시 배포]</b> 늦은 승인이 감지되었습니다. 피드 ID: {feed_id}의 Threads 최종 배포를 즉시 시작합니다...")
@@ -902,7 +933,9 @@ async def publish_approved_feed(feed_id: int):
 async def process_card_generation_and_preview(feed_id: int):
     """백그라운드에서 카드뉴스 이미지를 렌더링하고 업로드한 뒤 텔레그램으로 2차 검수 알림을 발송합니다."""
     try:
-        feed_result = supabase.table("threads_feeds").select("*").eq("id", feed_id).execute()
+        feed_result = await asyncio.to_thread(
+        lambda: supabase.table("threads_feeds").select("*").eq("id", feed_id).execute()
+    )
         if not feed_result.data:
             print(f"❌ [process_card_generation] 피드 ID {feed_id}를 찾을 수 없습니다.")
             await send_telegram_message(f"❌ <b>카드뉴스 생성 실패:</b> 피드 ID {feed_id}를 찾을 수 없습니다.")
@@ -914,7 +947,9 @@ async def process_card_generation_and_preview(feed_id: int):
         caption = feed.get("content", "")
         card_descriptions = feed.get("card_descriptions", []) or []
 
-        books_result = supabase.table("childbook_items").select("*").in_("id", book_ids).execute()
+        books_result = await asyncio.to_thread(
+            lambda: supabase.table("childbook_items").select("*").in_("id", book_ids).execute()
+        )
         books_data = books_result.data if books_result.data else []
         id_map = {b["id"]: b for b in books_data}
         books = [id_map[bid] for bid in book_ids if bid in id_map]
@@ -924,23 +959,26 @@ async def process_card_generation_and_preview(feed_id: int):
 
         for idx, b in enumerate(books):
             desc = card_descriptions[idx] if idx < len(card_descriptions) else ""
-            card_img = generate_card_news(
+            card_img = await asyncio.to_thread(
+                generate_card_news,
                 title=b.get("title", "제목"),
                 author="",
                 publisher=b.get("publisher", "출판사"),
                 cover_url=b.get("image_url", ""),
                 description=desc,
                 curation_title=curation_title,
-                age=b.get("age") or ""
+                age=b.get("age") or "",
             )
 
             file_name = f"threads_feeds/{feed_id}/{uuid.uuid4()}.png"
             public_url = await upload_image_to_supabase(card_img, file_name)
             image_urls.append(public_url)
 
-        supabase.table("threads_feeds").update({
-            "image_urls": image_urls
-        }).eq("id", feed_id).execute()
+        await asyncio.to_thread(
+            lambda: supabase.table("threads_feeds").update({
+                "image_urls": image_urls
+            }).eq("id", feed_id).execute()
+        )
 
         backend_url = get_backend_url()
         confirm_url = _build_admin_url(backend_url, "/api/threads/approve", feed_id, sign_action("approve", feed_id))
@@ -1177,21 +1215,25 @@ async def send_unapproved_threads_reminder(today_date: datetime.date) -> bool:
     today_start_iso = f"{today_str}T00:00:00+09:00"
 
     # 1. 오늘 생성된 피드 중 이미 최종 승인 완료된 건이 있으면 리마인더 불필요
-    approved_today = supabase.table("threads_feeds").select("id")\
-        .eq("is_approved", True)\
-        .gte("created_at", today_start_iso)\
+    approved_today = await asyncio.to_thread(
+        lambda: supabase.table("threads_feeds").select("id")
+        .eq("is_approved", True)
+        .gte("created_at", today_start_iso)
         .limit(1).execute()
+    )
     if approved_today.data:
         print(f"ℹ️ [스케줄러 18시 리마인더] 오늘자 피드(ID: {approved_today.data[0]['id']})가 이미 승인 완료되어 알림을 생략합니다.")
         return False
 
     # 2. 오늘 생성된 미승인 피드 확인
-    pending_today = supabase.table("threads_feeds").select("id, title, curation_tag, image_urls")\
-        .eq("is_approved", False)\
-        .is_("published_at", "null")\
-        .gte("created_at", today_start_iso)\
-        .order("id", desc=True)\
+    pending_today = await asyncio.to_thread(
+        lambda: supabase.table("threads_feeds").select("id, title, curation_tag, image_urls")
+        .eq("is_approved", False)
+        .is_("published_at", "null")
+        .gte("created_at", today_start_iso)
+        .order("id", desc=True)
         .limit(1).execute()
+    )
 
     backend_url = get_backend_url()
 
@@ -1242,11 +1284,13 @@ async def send_unapproved_threads_reminder(today_date: datetime.date) -> bool:
 
     # 3. 오늘자 피드 자체가 없는 경우: 최근 7일 내 미발행 승인 예약 건이 있는지 확인 후 없으면 안내 발송
     seven_days_ago = (today_date - datetime.timedelta(days=7)).strftime("%Y-%m-%d")
-    approved_recent = supabase.table("threads_feeds").select("id")\
-        .eq("is_approved", True)\
-        .is_("published_at", "null")\
-        .gte("created_at", f"{seven_days_ago}T00:00:00+09:00")\
+    approved_recent = await asyncio.to_thread(
+        lambda: supabase.table("threads_feeds").select("id")
+        .eq("is_approved", True)
+        .is_("published_at", "null")
+        .gte("created_at", f"{seven_days_ago}T00:00:00+09:00")
         .limit(1).execute()
+    )
     if approved_recent.data:
         print(f"ℹ️ [스케줄러 18시 리마인더] 최근 승인된 미발행 피드(ID: {approved_recent.data[0]['id']})가 있어 알림을 생략합니다.")
         return False
@@ -1317,10 +1361,12 @@ async def run_scheduled_stage1_generation(today_date: datetime.date, weekday: in
     today_str = today_date.strftime("%Y-%m-%d")
 
     if weekday == 2:
-        dup = supabase.table("threads_feeds").select("id")\
-            .eq("curation_tag", MAKER_STORY_TAG)\
-            .gte("created_at", f"{today_str}T00:00:00+09:00")\
+        dup = await asyncio.to_thread(
+            lambda: supabase.table("threads_feeds").select("id")
+            .eq("curation_tag", MAKER_STORY_TAG)
+            .gte("created_at", f"{today_str}T00:00:00+09:00")
             .limit(1).execute()
+        )
         if not dup.data:
             return await execute_maker_story_generation(target_date=today_date)
         return dup.data[0]["id"]
@@ -1329,10 +1375,12 @@ async def run_scheduled_stage1_generation(today_date: datetime.date, weekday: in
     curations = get_weekly_curations(today_date)
     c_tag = curations[target_idx]["tag"].lstrip("#") if target_idx < len(curations) else ""
 
-    dup = supabase.table("threads_feeds").select("id")\
-        .eq("curation_tag", c_tag)\
-        .gte("created_at", f"{today_str}T00:00:00+09:00")\
+    dup = await asyncio.to_thread(
+        lambda: supabase.table("threads_feeds").select("id")
+        .eq("curation_tag", c_tag)
+        .gte("created_at", f"{today_str}T00:00:00+09:00")
         .limit(1).execute()
+    )
     if not dup.data:
         return await execute_weekly_threads_generation(index=target_idx)
     return dup.data[0]["id"]
@@ -1392,12 +1440,14 @@ async def weekly_threads_scheduler():
                     try:
                         # 오늘뿐만 아니라 최근 7일 이내에 최종 승인 완료되었으나 아직 발행되지 않은 최신 피드를 스캔
                         seven_days_ago = (now_kst - datetime.timedelta(days=7)).strftime("%Y-%m-%d")
-                        approved_result = supabase.table("threads_feeds").select("*")\
-                            .eq("is_approved", True)\
-                            .is_("published_at", "null")\
-                            .gte("created_at", f"{seven_days_ago}T00:00:00+09:00")\
-                            .order("id", desc=True)\
+                        approved_result = await asyncio.to_thread(
+                            lambda: supabase.table("threads_feeds").select("*")
+                            .eq("is_approved", True)
+                            .is_("published_at", "null")
+                            .gte("created_at", f"{seven_days_ago}T00:00:00+09:00")
+                            .order("id", desc=True)
                             .limit(1).execute()
+                        )
                             
                         if approved_result.data:
                             feed = approved_result.data[0]
@@ -1410,15 +1460,17 @@ async def weekly_threads_scheduler():
                                 # 원자적 선점(Atomic Claim): published_at을 먼저 설정하여 다른 프로세스의 중복 발행을 차단
                                 # published_at IS NULL인 경우에만 업데이트가 성공하므로, 이미 선점된 경우 data가 비어 반환됨
                                 now_str = datetime.datetime.now(tz_kst).isoformat()
-                                claim_result = supabase.table("threads_feeds").update({
-                                    "published_at": now_str
-                                }).eq("id", feed_id).is_("published_at", "null").execute()
+                                claim_result = await asyncio.to_thread(
+                                    lambda: supabase.table("threads_feeds").update({
+                                        "published_at": now_str
+                                    }).eq("id", feed_id).is_("published_at", "null").execute()
+                                )
 
                                 if not claim_result.data:
                                     print(f"⚠️ [스케줄러] 피드({feed_id})가 이미 다른 프로세스에 의해 선점됨 → 중복 발행 차단")
                                     continue
 
-                                reply_text, share_url = _build_reply_text_and_share_url(feed)
+                                reply_text, share_url = await asyncio.to_thread(_build_reply_text_and_share_url, feed)
                                 feed_label = "내 얘기(메이커 스토리)" if is_maker_story else "카드뉴스"
 
                                 print(f"📣 [스케줄러] 최종 승인된 피드({feed_id}, {feed_label}) 배포 진행")
@@ -1477,12 +1529,14 @@ async def weekly_threads_scheduler():
                         else:
                             print("ℹ️ [스케줄러] 승인 완료된 예약 발행용 피드가 발견되지 않았습니다. 발행을 건너뜁니다.")
                             # 혹시 1단계만 진행되고 2단계 최종 승인이 누락되었는지 확인
-                            pending_check = supabase.table("threads_feeds").select("id, curation_tag, image_urls")\
-                                .eq("is_approved", False)\
-                                .is_("published_at", "null")\
-                                .gte("created_at", f"{seven_days_ago}T00:00:00+09:00")\
-                                .order("id", desc=True)\
+                            pending_check = await asyncio.to_thread(
+                                lambda: supabase.table("threads_feeds").select("id, curation_tag, image_urls")
+                                .eq("is_approved", False)
+                                .is_("published_at", "null")
+                                .gte("created_at", f"{seven_days_ago}T00:00:00+09:00")
+                                .order("id", desc=True)
                                 .limit(1).execute()
+                            )
                             if pending_check.data:
                                 p_feed = pending_check.data[0]
                                 p_id = p_feed["id"]
@@ -1605,7 +1659,9 @@ async def republish_feed(
     import datetime
     tz_kst = datetime.timezone(datetime.timedelta(hours=9))
 
-    feed_result = supabase.table("threads_feeds").select("*").eq("id", feed_id).execute()
+    feed_result = await asyncio.to_thread(
+        lambda: supabase.table("threads_feeds").select("*").eq("id", feed_id).execute()
+    )
     if not feed_result.data:
         raise HTTPException(status_code=404, detail=f"피드 ID {feed_id}를 찾을 수 없습니다.")
 

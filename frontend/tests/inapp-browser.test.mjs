@@ -5,6 +5,10 @@ import {
   sanitizePendingAction,
   buildExternalGoogleAuthUrl,
   buildExternalBrowserLaunchUrl,
+  buildAuthCallbackRedirectUrl,
+  persistAuthReturnContext,
+  consumeAuthReturnContext,
+  resolveAuthenticatedRedirectTarget,
 } from '@/lib/inapp-browser';
 
 const UA = {
@@ -167,5 +171,151 @@ describe('inapp-browser helper', () => {
     // iOS Threads and normal browsers return null
     expect(buildExternalBrowserLaunchUrl(target, UA.threadsIos)).toBeNull();
     expect(buildExternalBrowserLaunchUrl(target, UA.chromeAndroid)).toBeNull();
+  });
+
+  it('carries sanitized returnUrl and pendingAction into OAuth callback redirectTo URL', () => {
+    const callbackUrl = buildAuthCallbackRedirectUrl({
+      origin: 'https://kids-library-git-dev-hannas-projects-23405f99.vercel.app',
+      returnUrl: '/collections/curation/caldecott?utm_source=threads',
+      pendingAction: 'like_book_10288',
+    });
+    const parsed = new URL(callbackUrl);
+    expect(parsed.pathname).toBe('/auth/callback');
+    expect(parsed.searchParams.get('step')).toBe('2');
+    expect(parsed.searchParams.get('returnUrl')).toBe('/collections/curation/caldecott?utm_source=threads');
+    expect(parsed.searchParams.get('pendingAction')).toBe('like_book_10288');
+
+    const unsafeCallback = buildAuthCallbackRedirectUrl({
+      origin: 'https://checkjari.com',
+      returnUrl: 'https://evil.com',
+      pendingAction: 'drop_table',
+    });
+    expect(unsafeCallback).toBe('https://checkjari.com/auth/callback?step=2');
+  });
+
+  it('persists return context across sessionStorage loss via TTL localStorage and callback query fallback', () => {
+    const makeStore = () => {
+      const map = new Map();
+      return {
+        getItem: (k) => (map.has(k) ? map.get(k) : null),
+        setItem: (k, v) => map.set(k, String(v)),
+        removeItem: (k) => map.delete(k),
+      };
+    };
+
+    const sessionStore = makeStore();
+    const localStore = makeStore();
+    const now = 1_700_000_000_000;
+
+    persistAuthReturnContext({
+      returnUrl: '/book/10288',
+      pendingAction: 'open_library_selector',
+      sessionStore,
+      localStore,
+      now,
+    });
+
+    // 외부 브라우저 새 탭/OAuth 리다이렉트 중 sessionStorage가 초기화된 상황 시뮬레이션
+    const freshTabSession = makeStore();
+    const restored = consumeAuthReturnContext({
+      search: '?step=2',
+      sessionStore: freshTabSession,
+      localStore,
+      now: now + 60_000,
+    });
+
+    expect(restored).toEqual({
+      returnUrl: '/book/10288',
+      pendingAction: 'open_library_selector',
+    });
+    // 소비 직후 pendingAction이 현재 탭 sessionStorage에 복원되어 상세/목록 자동 액션이 실행되어야 함
+    expect(freshTabSession.getItem('pendingAction')).toBe('open_library_selector');
+    // 소비된 localStorage 백업은 즉시 정리되어 다음 로그인에 잔류하지 않아야 함
+    expect(
+      consumeAuthReturnContext({
+        search: '?step=2',
+        sessionStore: makeStore(),
+        localStore,
+        now: now + 61_000,
+      })
+    ).toEqual({ returnUrl: '/', pendingAction: null });
+  });
+
+  it('expires stale localStorage auth return context after 10 minutes and prefers URL query params', () => {
+    const makeStore = () => {
+      const map = new Map();
+      return {
+        getItem: (k) => (map.has(k) ? map.get(k) : null),
+        setItem: (k, v) => map.set(k, String(v)),
+        removeItem: (k) => map.delete(k),
+      };
+    };
+
+    const sessionStore = makeStore();
+    const localStore = makeStore();
+    const now = 1_700_000_000_000;
+
+    persistAuthReturnContext({
+      returnUrl: '/book/999',
+      pendingAction: 'like_book_999',
+      sessionStore,
+      localStore,
+      now,
+    });
+
+    // 10분 초과 만료 검증
+    const expired = consumeAuthReturnContext({
+      search: '',
+      sessionStore: makeStore(),
+      localStore,
+      now: now + 11 * 60 * 1000,
+    });
+    expect(expired).toEqual({ returnUrl: '/', pendingAction: null });
+
+    // 콜백 URL 쿼리에 returnUrl/pendingAction이 있으면 sessionStorage/localStorage 유실과 무관하게 최우선 복원
+    const freshSession = makeStore();
+    const fromQuery = consumeAuthReturnContext({
+      search: '?step=2&returnUrl=%2Fcollections%2Fcuration%2Fcaldecott&pendingAction=like_book_777',
+      sessionStore: freshSession,
+      localStore: makeStore(),
+      now,
+    });
+    expect(fromQuery).toEqual({
+      returnUrl: '/collections/curation/caldecott',
+      pendingAction: 'like_book_777',
+    });
+    expect(freshSession.getItem('pendingAction')).toBe('like_book_777');
+  });
+
+  it('prevents AU-05 double-effect race condition from overwriting bridged returnUrl with home "/"', () => {
+    const makeStore = () => {
+      const map = new Map();
+      return {
+        getItem: (k) => (map.has(k) ? map.get(k) : null),
+        setItem: (k, v) => map.set(k, String(v)),
+        removeItem: (k) => map.delete(k),
+      };
+    };
+    const sessionStore = makeStore();
+    const localStore = makeStore();
+
+    // 1차 실행에서 sessionStorage의 returnUrl이 소비(삭제)된 직후 2차 AuthContext 이벤트가 발생해도
+    // URL 쿼리의 bridgedReturnUrl을 통해 여전히 원래 상세 페이지로 결정되어야 함
+    const firstTarget = resolveAuthenticatedRedirectTarget({
+      bridgedReturnUrl: '/book/10288',
+      bridgedPendingAction: 'open_library_selector',
+      sessionStore,
+      localStore,
+    });
+    expect(firstTarget).toBe('/book/10288');
+    expect(sessionStore.getItem('pendingAction')).toBe('open_library_selector');
+
+    const secondTarget = resolveAuthenticatedRedirectTarget({
+      bridgedReturnUrl: '/book/10288',
+      bridgedPendingAction: 'open_library_selector',
+      sessionStore,
+      localStore,
+    });
+    expect(secondTarget).toBe('/book/10288');
   });
 });
