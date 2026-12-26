@@ -62,9 +62,9 @@ export default async function HomePage() {
   if (matched) {
     selectedTags = matched.curations as any[];
   } else {
-    // 7일 단위 시드 계산 (UTC Unix timestamp 기반 일수 계산으로 백엔드와 100% 동기화)
+    // 14일(2주) 단위 시드 계산 (UTC Unix timestamp 기반 일수 계산으로 백엔드와 100% 동기화)
     const daysSinceEpoch = Math.floor(now.getTime() / (1000 * 60 * 60 * 24))
-    const seed = Math.floor(daysSinceEpoch / 7)
+    const seed = Math.floor(daysSinceEpoch / 14)
 
     // LCG(선형합동법) 기반 시드 난수 생성기
     let lcgState = (seed * 1664525 + 1013904223) & 0xffffffff

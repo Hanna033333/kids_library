@@ -173,13 +173,13 @@ def get_weekly_curations(now_date: datetime.date = None) -> list:
         )
 
     # 매칭되는 주간 일정이 없는 경우 (스케줄 만료 이후):
-    # frontend/app/page.tsx와 동일한 7일 단위 UTC 시드 기반 LCG로 검증된 스케줄 세트를 결정적 선택
+    # frontend/app/page.tsx와 동일한 14일(2주) 단위 UTC 시드 기반 LCG로 검증된 스케줄 세트를 결정적 선택
     if not is_explicit_date:
         days_since_epoch = int(time.time() // 86400)
     else:
         days_since_epoch = (now_date - datetime.date(1970, 1, 1)).days
 
-    seed = days_since_epoch // 7
+    seed = days_since_epoch // 14
     lcg_state = (seed * 1664525 + 1013904223) & 0xFFFFFFFF
     lcg_state = (lcg_state * 1664525 + 1013904223) & 0xFFFFFFFF
     seeded_random = lcg_state / 0x100000000
