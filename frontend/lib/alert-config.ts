@@ -75,6 +75,40 @@ export function sanitizeDetail(detail: unknown): string {
   return detail.replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
 }
 
+const BOT_UA_REGEX =
+  /(?:google|bing|yandex|duckduck|apple|petal|telegram|twitter|slack|discord|baidu|semrush|ahrefs|mj12|dot|roger|uptimerobot|pingdom|statuscake|gpt|claude|perplexity|oai-search|amazon|meta-external|facebook)bot|\bbot\b|spider|crawl|exauser|headlesschrome|phantomjs|lighthouse|slurp|mediapartners|inspectiontool|facebookexternalhit|kakaotalk-scrap|go-http-client/i;
+
+export function isBotUserAgent(userAgent: string | null | undefined): boolean {
+  if (!userAgent || typeof userAgent !== 'string') return false;
+  return BOT_UA_REGEX.test(userAgent);
+}
+
+export interface ClientAlertEnvironment {
+  isUnloading?: boolean;
+  visibilityState?: string;
+  onLine?: boolean;
+  userAgent?: string;
+  webdriver?: boolean;
+}
+
+/**
+ * 모바일 페이지 이탈·백그라운드 전환·단말 오프라인·검색 크롤러 봇에서 발생하는
+ * 클라이언트 측 fetch 취소(TypeError: Load failed / Failed to fetch) 오탐을 필터링한다.
+ * 로그인(auth_*) 및 게이트웨이(502~504) 오류에는 적용하지 않는다.
+ */
+export function shouldIgnoreClientNetworkAlert(
+  code: BlockingAlertCode,
+  env: ClientAlertEnvironment
+): boolean {
+  if (code !== 'api_unreachable') return false;
+  if (env.isUnloading) return true;
+  if (env.visibilityState === 'hidden') return true;
+  if (env.onLine === false) return true;
+  if (env.webdriver) return true;
+  if (isBotUserAgent(env.userAgent)) return true;
+  return false;
+}
+
 export function formatFrontendAlertMessage(
   code: BlockingAlertCode,
   detail: string,

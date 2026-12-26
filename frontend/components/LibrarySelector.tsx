@@ -69,7 +69,7 @@ export default function LibrarySelector({
                 hadTriedNearbyRef.current = false
                 trackedNearbyCoordsRef.current = null
                 sendGAEvent('library_sheet_open', {
-                    source,
+                    entry_point: source,
                     has_existing_library: Boolean(activeLibrary),
                     is_logged_in: Boolean(user),
                 })
@@ -121,7 +121,7 @@ export default function LibrarySelector({
                         hadSearchedRef.current = true
                         lastQueryRef.current = debouncedQuery
                         sendGAEvent('library_sheet_search', {
-                            source,
+                            entry_point: source,
                             query: debouncedQuery,
                             result_count: total,
                             has_results: total > 0,
@@ -135,7 +135,7 @@ export default function LibrarySelector({
                         if (trackedNearbyCoordsRef.current !== coordKey) {
                             trackedNearbyCoordsRef.current = coordKey
                             sendGAEvent('library_nearby_result', {
-                                source,
+                                entry_point: source,
                                 status: 'success',
                                 result_count: list.length,
                                 is_logged_in: Boolean(user),
@@ -168,7 +168,7 @@ export default function LibrarySelector({
                 ? Math.round((Date.now() - openedAtRef.current) / 1000)
                 : 0
             sendGAEvent('library_sheet_close', {
-                source,
+                entry_point: source,
                 close_reason: reason,
                 is_logged_in: Boolean(user),
                 had_searched: hadSearchedRef.current,
@@ -192,7 +192,7 @@ export default function LibrarySelector({
             library: lib.name,
             lib_code: lib.code,
             is_national: !lib.has_callno_db,
-            source,
+            entry_point: source,
             method,
             is_logged_in: Boolean(user),
             duration_sec: durationSec,
@@ -204,13 +204,13 @@ export default function LibrarySelector({
         setLocationError(null)
         hadTriedNearbyRef.current = true
         sendGAEvent('click_nearby_libraries', {
-            source,
+            entry_point: source,
             is_logged_in: Boolean(user),
         })
         if (typeof window === 'undefined' || !navigator.geolocation) {
             setLocationError('이 기기에서는 위치 기능을 지원하지 않습니다. 도서관 이름을 검색해주세요.')
             sendGAEvent('library_nearby_result', {
-                source,
+                entry_point: source,
                 status: 'unsupported',
                 is_logged_in: Boolean(user),
             })
@@ -230,14 +230,14 @@ export default function LibrarySelector({
                 if (err.code === err.PERMISSION_DENIED) {
                     setLocationError('위치 권한을 허용하면 가까운 도서관을 바로 찾을 수 있어요.')
                     sendGAEvent('library_nearby_result', {
-                        source,
+                        entry_point: source,
                         status: 'permission_denied',
                         is_logged_in: Boolean(user),
                     })
                 } else {
                     setLocationError('현재 위치를 확인하지 못했어요. 잠시 후 다시 시도하거나 도서관 이름을 검색해주세요.')
                     sendGAEvent('library_nearby_result', {
-                        source,
+                        entry_point: source,
                         status: 'error',
                         error_code: err.code,
                         is_logged_in: Boolean(user),

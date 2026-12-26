@@ -15,7 +15,7 @@ description: Google Analytics 4(GA4) 데이터를 Python SDK로 추출 및 분�
 * **🔍 유저 검색어 (Search Queries)**: 실제 유저가 입력한 검색 키워드 Top 리스트 (`pagePath`의 `q=` 파라미터 파싱)
 * **📈 트래픽 지표**: Active Users, New Users, Sessions, Page Views, Avg Engagement Duration, Bounce Rate
 * **🚦 채널 지표**: Threads, Naver Blog, Organic Search (Naver/Google), Direct, Kakao 등
-* **⚡ 전환 이벤트**: `click_buy_kyobo`(구매 클릭), `toggle_save_book`(도서 찜), `check_loan_status`(대출 조회), `submit_book_review`(부모 리뷰 등록), `sign_up`(회원가입) 등
+* **⚡ 전환 이벤트**: `click_buy_kyobo`(구매 클릭), `toggle_save_book`(도서 찜), `view_call_number`(청구기호·대출상태 조회), `select_library`(도서관 선택), `submit_book_review`(부모 리뷰 등록), `sign_up`(회원가입) 등
 
 ---
 
@@ -177,7 +177,7 @@ def query_ga4(start_date, end_date, dimensions, metrics, dimension_filter=None, 
 * **회원가입 완료 (`sign_up`)**: {N}건 (방문자 대비 가입 전환율 {N}%)
 * **교보문고 구매 클릭 (`click_buy_kyobo`)**: {N}건 (상세 방문 대비 전환율 {N}%)
 * **도서 찜하기 (`toggle_save_book`)**: {N}건
-* **도서관 대출상태 조회 (`check_loan_status`)**: {N}건
+* **도서관 선택 (`select_library`) / 청구기호·대출상태 조회 (`view_call_number`)**: {N}건 / {N}건
 * **부모 리뷰 등록 (`submit_book_review`)**: {N}건 (DB 실리뷰 {N}건)
 
 ---

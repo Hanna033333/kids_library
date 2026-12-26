@@ -128,7 +128,7 @@ def fetch_books_by_tag(tag: str, limit: int = 14) -> List[dict]:
     res = (
         visible_books_query()
         .or_(or_filter)
-        .order("confidence_score", desc=True)
+        .order("confidence_score", desc=True, nullsfirst=False)
         .limit(limit)
         .execute()
     )

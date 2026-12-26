@@ -1,6 +1,25 @@
-import type { BlockingAlertCode } from './alert-config';
+import { shouldIgnoreClientNetworkAlert, type BlockingAlertCode } from './alert-config';
 
 const PROD_HOSTNAMES = new Set(['checkjari.com', 'www.checkjari.com']);
+
+let isPageUnloading = false;
+let lifecycleBound = false;
+
+function ensurePageLifecycleListeners(): void {
+  if (lifecycleBound || typeof window === 'undefined' || typeof window.addEventListener !== 'function') {
+    return;
+  }
+  lifecycleBound = true;
+  window.addEventListener('beforeunload', () => {
+    isPageUnloading = true;
+  });
+  window.addEventListener('pagehide', () => {
+    isPageUnloading = true;
+  });
+  window.addEventListener('pageshow', () => {
+    isPageUnloading = false;
+  });
+}
 
 /**
  * 상용 환경(checkjari.com)에서 서비스 차단 오류 발생 시
@@ -10,6 +29,20 @@ const PROD_HOSTNAMES = new Set(['checkjari.com', 'www.checkjari.com']);
 export function reportBlockingError(code: BlockingAlertCode, detail?: string): void {
   if (typeof window === 'undefined') return;
   if (!PROD_HOSTNAMES.has(window.location.hostname)) return;
+
+  ensurePageLifecycleListeners();
+
+  if (
+    shouldIgnoreClientNetworkAlert(code, {
+      isUnloading: isPageUnloading,
+      visibilityState: typeof document !== 'undefined' ? document.visibilityState : undefined,
+      onLine: typeof navigator !== 'undefined' ? navigator.onLine : undefined,
+      userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : undefined,
+      webdriver: typeof navigator !== 'undefined' ? Boolean(navigator.webdriver) : false,
+    })
+  ) {
+    return;
+  }
 
   try {
     void fetch('/api/alert', {

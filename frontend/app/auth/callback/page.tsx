@@ -14,10 +14,11 @@ import {
     clearGoogleOAuthStorage,
 } from '@/lib/google-oauth'
 import { parsePreferredLibrary } from '@/lib/preferred-library'
+import { consumeAuthReturnContext } from '@/lib/inapp-browser'
 
 const ADJECTIVES = [
-    '지혜로운', '따스한', '포근한', '정겨운', '행복한', '다정한', '꿈꾸는', '다독이는', '슬기로운', '다복한', 
-    '마음넓은', '빛나는', '즐거운', '상냥한', '반짝이는', '용감한', '푸른', '희망찬', '해맑은', '고마운', 
+    '지혜로운', '따스한', '포근한', '정겨운', '행복한', '다정한', '꿈꾸는', '다독이는', '슬기로운', '다복한',
+    '마음넓은', '빛나는', '즐거운', '상냥한', '반짝이는', '용감한', '푸른', '희망찬', '해맑은', '고마운',
     '포근포근', '싱그러운', '너그러운', '새싹같은', '옹달샘', '보드라운', '초롱초롱', '알록달록', '은은한', '산뜻한',
     '사랑스런', '명랑한', '슬기찬', '어질고', '호기심찬', '눈부신', '도란도란', '달콤한', '미소짓는', '소담한',
     '재치있는', '기운찬', '활기찬', '따사로운', '아늑한', '별처럼', '구름같은', '무지개빛', '정다운', '온화한',
@@ -85,9 +86,8 @@ function AuthCallbackContent() {
                 }
 
                 if (googleCallback.kind === 'cancelled') {
-                    const returnUrl = sessionStorage.getItem('returnUrl')
-                    if (returnUrl) sessionStorage.removeItem('returnUrl')
-                    router.replace(returnUrl || '/auth')
+                    const { returnUrl } = consumeAuthReturnContext({ search: window.location.search })
+                    router.replace(returnUrl !== '/' ? returnUrl : '/auth')
                     return
                 }
 
@@ -152,8 +152,7 @@ function AuthCallbackContent() {
                     const nickname = generateRandomNickname()
                     sessionStorage.setItem('generatedNickname', nickname)
                 }
-                const returnUrl = sessionStorage.getItem('returnUrl')
-                sessionStorage.removeItem('returnUrl')
+                const { returnUrl } = consumeAuthReturnContext({ search: window.location.search })
                 window.location.replace(returnUrl || '/')
                 return
             }
@@ -279,8 +278,7 @@ function AuthCallbackContent() {
                 }
             }
 
-            const returnUrl = sessionStorage.getItem('returnUrl')
-            sessionStorage.removeItem('returnUrl')
+            const { returnUrl } = consumeAuthReturnContext({ search: window.location.search })
 
             window.location.replace(returnUrl || '/')
         }

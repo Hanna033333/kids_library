@@ -23,11 +23,13 @@
     - 외부 전환 시 `/auth?provider=google&returnUrl=...&pendingAction=...` 브릿지 URL로 원래 보던 페이지·대기 액션(도서관 선택/찜) 전달, 인앱 탭은 1.5초 후 로딩 해제
     - **iOS 스레드·인스타 등 외부 전환 불가 인앱**: 기존 Google 계정 로그인 화면(OIDC)으로 진행
     - **일반 브라우저**: 로그인 모달 오픈/`/auth` 진입 시 `gsi/client` 스크립트만 백그라운드 프리로드 → Google 클릭 시 **Google One Tap 바텀팝업** 노출 → 계정 선택 시 `signInWithIdToken` 후 `/auth/callback?step=2` 합류 / 미노출(쿨다운·미로그인·원본 미등록 등) 시 계정 선택 화면으로 즉시 폴백 / 유저가 바텀팝업을 닫으면 버튼 선택 상태로 복귀
-  - **브릿지 수신 보안**: `returnUrl`은 `/` 시작 내부 경로만 허용(`//`, `/\`, 제어문자, `/auth` 루프 차단), `pendingAction`은 `open_library_selector`·`like_book_{id}`만 허용 (`lib/inapp-browser.ts`)
+  - **복귀 컨텍스트 보존 및 브릿지 보안**:
+    - 도서 상세·목록(도서관 CTA, 찜, 우측 상단 로그인 아이콘, 리뷰 작성 로그인 유도)에서 로그인 진입 시 `returnUrl`·`pendingAction`을 `sessionStorage`와 10분 TTL `localStorage` 백업(`checkjari_auth_return_ctx`)에 동시 기록하고, Supabase OAuth / One Tap 콜백 URL 쿼리 파라미터에도 함께 전달해 외부 브라우저 전환·탭 전환 시 유실을 방지
+    - `returnUrl`은 `/` 시작 내부 경로만 허용(`//`, `/\`, 제어문자, `/auth` 루프 차단), `pendingAction`은 `open_library_selector`·`like_book_{id}`만 허용 (`lib/inapp-browser.ts`)
 - **마지막 로그인 표시**: `localStorage('last_login_provider')` 일치 버튼에 `"마지막 로그인"` 뱃지 노출
 - **QA 버튼**: 개발/Preview(비운영) 환경에서만 `"QA 테스터로 로그인 (개발용)"` 버튼 노출
 - **자동/예외 처리**:
-  - 이미 로그인 상태면 `sessionStorage('returnUrl')` 또는 `/`로 즉시 이동
+  - 이미 로그인 상태면 브릿지 쿼리(`returnUrl`) → `sessionStorage` → 10분 TTL `localStorage` 백업 → `/` 순으로 1회만 안전 리다이렉트 (초기 세션 이중 이벤트로 인한 `/` 덮어쓰기 차단)
   - `?provider=kakao|google` 진입 시 해당 OAuth 1회 자동 실행
   - 외부 OAuth 화면에서 뒤로가기/BFCache 복귀 시 로딩 해제 및 `returnUrl` 복귀
   - 에러 쿼리 안내: `existing_account`(이메일 중복), `auth_failed`(처리 오류), `email_required`(이메일 미제공)
@@ -39,7 +41,7 @@
 2. **이메일 미제공 차단**: 이메일이 없으면 강제 `signOut()` 후 `/auth?error=email_required` 이동
 3. **신규/미완료 프로필 자동 등록**: `members`에 없거나 닉네임이 없으면 랜덤 닉네임으로 `POST /api/auth/me/agreements` 호출 (약관/개인정보 동의 `true`, 마케팅 `false`, 409 시 새 랜덤 닉네임으로 1회 재시도)
 4. **가입 축하 온보딩 플래그**: 생성 5분 이내 신규 계정이고 미노출 상태면 `sessionStorage`에 `showSignupComplete` 설정 (홈/복귀 페이지에서 `SignupWelcomeModal` 오픈)
-5. `sessionStorage('returnUrl')` 또는 `/`로 `window.location.replace` 이동
+5. 콜백 URL 쿼리 → `sessionStorage` → 10분 TTL `localStorage` 백업 순으로 `returnUrl` 및 `pendingAction`을 복원·정리한 뒤 해당 경로(없으면 `/`)로 `window.location.replace` 이동
 
 ---
 

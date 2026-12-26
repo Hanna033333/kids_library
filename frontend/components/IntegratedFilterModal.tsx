@@ -186,6 +186,7 @@ export default function IntegratedFilterModal({
                         <Button
                             onClick={() => {
                                 setLocalAge("");
+                                setLocalTag("");
                                 setLocalSort("title");
                             }}
                             variant="gray"

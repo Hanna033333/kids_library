@@ -69,7 +69,7 @@ export async function getBooksFromServer({
     if (sortField === 'title' || sortField === 'callno' || sortField === 'pangyo_callno') {
         query = query.order('title', { ascending: true });
     } else if (sortField === 'confidence_score_desc') {
-        query = query.order('confidence_score', { ascending: false });
+        query = query.order('confidence_score', { ascending: false, nullsFirst: false });
     } else if (sortField === 'popular' || sortField === 'national_loan_count' || sortField === 'national_loan_count_desc') {
         query = query.order('national_loan_count', { ascending: false, nullsFirst: false });
     } else {

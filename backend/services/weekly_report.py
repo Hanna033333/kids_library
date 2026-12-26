@@ -7,6 +7,7 @@
 """
 
 import os
+import asyncio
 import csv
 import json
 import html
@@ -178,7 +179,12 @@ def fetch_ga4_weekly_metrics(
                 "nsm_book_dau_avg": book_dau_avg,
                 "detail_entry_rate": detail_entry_rate,
                 "kyobo_clicks": events.get("click_buy_kyobo", 0),
-                "loan_checks": events.get("click_loan_check", 0) + events.get("check_loan_status", 0),
+                "loan_checks": (
+                    events.get("view_call_number", 0)
+                    + events.get("click_loan_check", 0)
+                    + events.get("check_loan_status", 0)
+                ),
+                "library_selects": events.get("select_library", 0),
                 "wishlist_toggles": events.get("toggle_save_book", 0),
                 "sign_up_events": events.get("sign_up", 0),
                 "channels": [{"source": r["sessionSourceMedium"], "users": int(r["activeUsers"])} for r in ch_rows[:5]],
@@ -374,7 +380,12 @@ async def save_weekly_metrics_to_notion(
 
     c = ga4.get("current", {}) if ga4.get("ok") else {}
     kws = ", ".join(k["keyword"] for k in ga4.get("top_keywords", [])[:5]) if ga4.get("ok") else ""
-    actions = c.get("kyobo_clicks", 0) + c.get("loan_checks", 0) + (sb.get("new_wishlists", 0) if sb.get("ok") else 0)
+    actions = (
+        c.get("kyobo_clicks", 0)
+        + c.get("loan_checks", 0)
+        + c.get("library_selects", 0)
+        + (sb.get("new_wishlists", 0) if sb.get("ok") else 0)
+    )
     recent_deploys = [d["title"] for d in notion.get("recent_deployed", [])[:3]] if notion.get("ok") else []
     deploy_str = " / ".join(recent_deploys) if recent_deploys else "-"
     threads_list = sb.get("published_threads", []) if sb.get("ok") else []
@@ -481,7 +492,7 @@ def format_weekly_report_html(
         )
         lines.append(
             f"• <b>재방문자</b>: {c['returning_users']}명 ({_pct_change(c['returning_users'], p['returning_users'])}) | "
-            f"구매 {c['kyobo_clicks']} · 대출 {c['loan_checks']}"
+            f"구매 {c['kyobo_clicks']} · 청구기호 {c['loan_checks']} · 도서관선택 {c.get('library_selects', 0)}"
         )
     else:
         lines.append(f"⚠️ <b>GA4 조회 생략</b>: {html.escape(ga4.get('error', '알 수 없음'))}")
@@ -573,9 +584,11 @@ def append_weekly_metrics_csv(
 async def generate_weekly_report(reference_date: Optional[datetime.date] = None) -> Dict[str, Any]:
     """주간 리포트 데이터와 HTML 메시지를 생성합니다."""
     curr_range, prev_range = _get_week_ranges(reference_date)
-    ga4 = fetch_ga4_weekly_metrics(curr_range, prev_range)
-    sb = fetch_supabase_weekly_metrics(curr_range)
-    notion = await fetch_notion_active_cards(reference_date)
+    ga4, sb, notion = await asyncio.gather(
+        asyncio.to_thread(fetch_ga4_weekly_metrics, curr_range, prev_range),
+        asyncio.to_thread(fetch_supabase_weekly_metrics, curr_range),
+        fetch_notion_active_cards(reference_date),
+    )
     message_html = format_weekly_report_html(curr_range, ga4, sb, notion)
     return {
         "period": {"start": curr_range[0], "end": curr_range[1]},

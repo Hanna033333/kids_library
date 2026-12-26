@@ -1,4 +1,6 @@
 import { Metadata } from 'next'
+import { Suspense } from 'react'
+import { PageLoader } from '@/components/ui/PageLoader'
 import ResearchCouncilClient from './ResearchCouncilClient'
 import { createClient } from '@/lib/supabase-server'
 import { getResearchCouncilBooks } from '@/lib/home-api'
@@ -61,7 +63,9 @@ export default async function ResearchCouncilPage() {
                 type="application/ld+json"
                 dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
             />
-            <ResearchCouncilClient />
+            <Suspense fallback={<PageLoader />}>
+                <ResearchCouncilClient />
+            </Suspense>
         </>
     )
 }

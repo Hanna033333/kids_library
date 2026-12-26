@@ -152,10 +152,17 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
 
 import { createClient } from '@/lib/supabase-server'
 import { getAgeGroupKey } from '@/lib/utils/age'
+import { permanentRedirect } from 'next/navigation'
+import { buildWinterVacationRedirectUrl } from '@/lib/utils/curation-link'
 
 export const dynamic = 'force-dynamic';
 
 export default async function BooksPage({ searchParams }: Props) {
+    const winterRedirectUrl = buildWinterVacationRedirectUrl(searchParams)
+    if (winterRedirectUrl) {
+        permanentRedirect(winterRedirectUrl)
+    }
+
     const { curation: rawCuration, tag: rawTag } = searchParams
     const curation = rawCuration ? decodeURIComponent(rawCuration) : undefined
     const tag = rawTag ? decodeURIComponent(rawTag) : undefined

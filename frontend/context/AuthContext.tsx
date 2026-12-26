@@ -205,6 +205,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         sessionStorage.removeItem('showSignupComplete')
         sessionStorage.removeItem('pendingAction')
         sessionStorage.removeItem('returnUrl')
+        localStorage.removeItem('checkjari_auth_return_ctx')
         setUser(null)
         setSession(null)
         setPreferredChildAge(null)

@@ -19,6 +19,7 @@ import { Share2 } from 'lucide-react'
 import LoginPromptModal from '@/components/ui/LoginPromptModal'
 import Toast from '@/components/ui/Toast'
 import { sendGAEvent } from '@/lib/analytics'
+import { shareTextContent } from '@/lib/utils/share'
 
 export default function MyLibraryPage() {
     const { user, isLoading: authLoading } = useAuth()
@@ -107,7 +108,7 @@ export default function MyLibraryPage() {
                 book_id: book.id,
                 book_title: book.title,
                 state: 'unsave',
-                source: 'my_library'
+                entry_point: 'my_library'
             })
         } catch (err) {
             console.error('찜 해제 실패:', err)
@@ -139,26 +140,26 @@ export default function MyLibraryPage() {
         const header = selectedLibrary
             ? `[책자리] ${selectedLibrary} 도서 목록 (${savedBooks.length}권)`
             : `[책자리] 내가 담아둔 책 목록 (${savedBooks.length}권)`
-        const shareText = `${header}\n\n${lines.join('\n')}\n\nhttps://checkjari.com/my-library`
+        const shareOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://checkjari.com'
+        const shareText = `${header}\n\n${lines.join('\n')}\n\n${shareOrigin}/my-library`
 
-        try {
-            if (typeof navigator.share === 'function') {
-                await navigator.share({
-                    title: header,
-                    text: shareText,
-                })
-            } else {
-                await navigator.clipboard.writeText(shareText)
-                setToastMessage('도서 목록이 복사되었어요! 원하는 곳에 붙여넣어 보세요.')
-                setIsToastVisible(true)
-            }
-            sendGAEvent('share_loan_list', {
-                book_count: savedBooks.length,
-                library: selectedLibrary || 'none'
-            })
-        } catch (err) {
-            console.error('대출 리스트 공유 실패:', err)
+        const result = await shareTextContent({
+            title: header,
+            text: shareText,
+        })
+
+        if (!result.completed) return
+
+        if (result.method === 'clipboard') {
+            setToastMessage('도서 목록이 복사되었어요! 원하는 곳에 붙여넣어 보세요.')
+            setIsToastVisible(true)
         }
+
+        sendGAEvent('share_loan_list', {
+            book_count: savedBooks.length,
+            library: selectedLibrary || 'none',
+            method: result.method,
+        })
     }
 
     const isInitialLoading = authLoading || (!!user && isSavedLoading && savedBooks.length === 0)

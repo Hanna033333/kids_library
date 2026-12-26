@@ -281,4 +281,39 @@ describe('google-oauth helper', () => {
     expect(oneTapCalls).toBe(1); // Did not call suppressed One Tap a 2nd time
     expect(navigated[0]).toContain('https://accounts.google.com/o/oauth2/v2/auth?');
   });
+
+  it('forwards returnUrl and pendingAction into Vercel Preview Supabase OAuth redirectTo callback URL', async () => {
+    const oauthCalls = [];
+    const session = new Map([
+      ['returnUrl', '/collections/curation/caldecott'],
+      ['pendingAction', 'like_book_10288'],
+    ]);
+    const mockSupabase = {
+      auth: {
+        signInWithOAuth: async (payload) => {
+          oauthCalls.push(payload);
+          return { data: {}, error: null };
+        },
+      },
+    };
+
+    const res = await startGoogleOAuthFlow(mockSupabase, {
+      userAgent:
+        'Mozilla/5.0 (Linux; Android 14; SM-S928N) Chrome/130.0.0.0 Mobile Safari/537.36',
+      hostname: 'kids-library-git-dev-hannas-projects-23405f99.vercel.app',
+      origin: 'https://kids-library-git-dev-hannas-projects-23405f99.vercel.app',
+      hasCryptoSubtle: true,
+      getSessionItem: (k) => session.get(k) ?? null,
+      setSessionItem: (k, v) => session.set(k, v),
+      navigate: () => {},
+    });
+
+    expect(res).toEqual({ outcome: 'redirected' });
+    expect(oauthCalls).toHaveLength(1);
+    const redirectTo = new URL(oauthCalls[0].options.redirectTo);
+    expect(redirectTo.pathname).toBe('/auth/callback');
+    expect(redirectTo.searchParams.get('step')).toBe('2');
+    expect(redirectTo.searchParams.get('returnUrl')).toBe('/collections/curation/caldecott');
+    expect(redirectTo.searchParams.get('pendingAction')).toBe('like_book_10288');
+  });
 });

@@ -12,6 +12,7 @@ import LibrarySelector from "@/components/LibrarySelector";
 import { sendGAEvent } from "@/lib/analytics";
 import { useAuth } from "@/context/AuthContext";
 import LoginPromptModal from "@/components/ui/LoginPromptModal";
+import { persistAuthReturnContext, clearAuthReturnContext } from "@/lib/inapp-browser";
 import { useRouter } from "next/navigation";
 import { MapPin, ChevronDown, Info } from "lucide-react";
 import { supabase } from "@/lib/supabase";
@@ -152,10 +153,12 @@ export default function BookList({
   const handleToggleBookSave = useCallback(async (book: Book) => {
     if (!user) {
       if (typeof window !== "undefined") {
-        sessionStorage.setItem("returnUrl", window.location.pathname + window.location.search);
-        sessionStorage.setItem("pendingAction", `like_book_${book.id}`);
+        persistAuthReturnContext({
+          returnUrl: window.location.pathname + window.location.search,
+          pendingAction: `like_book_${book.id}`,
+        });
       }
-      sendGAEvent("click_bookmark_unauth", { book_id: book.id, source: "book_list" });
+      sendGAEvent("click_bookmark_unauth", { book_id: book.id, entry_point: "book_list" });
       setLoginModalConfig({
         title: "마음에 드는 책, 책장에 쏙!",
         description: "3초 간편 로그인으로 내 책장에 모아두고\n도서관 갈 때 꺼내 보세요.",
@@ -188,7 +191,7 @@ export default function BookList({
         book_id: book.id,
         book_title: book.title,
         state: currentlySaved ? "unsave" : "save",
-        source: "book_list",
+        entry_point: "book_list",
       });
     } catch (err) {
       console.error("Failed to toggle save in list:", err);
@@ -468,10 +471,12 @@ export default function BookList({
 
   const handleGuestLibraryClick = () => {
     if (typeof window !== "undefined") {
-      sessionStorage.setItem("returnUrl", window.location.pathname + window.location.search);
-      sessionStorage.setItem("pendingAction", "open_library_selector");
+      persistAuthReturnContext({
+        returnUrl: window.location.pathname + window.location.search,
+        pendingAction: "open_library_selector",
+      });
     }
-    sendGAEvent("click_library_cta_unauth", { source: "book_list" });
+    sendGAEvent("click_library_cta_unauth", { entry_point: "book_list" });
     setLoginModalConfig({
       title: "도서관 헛걸음 끝!\n대출 가능한 책만 1초 스캔",
       description: "우리 동네 도서관만 등록하면,\n지금 빌릴 수 있는 책과 책장 위치가 바로 보여요.",
@@ -503,7 +508,7 @@ export default function BookList({
             <button
               type="button"
               onClick={() => {
-                sendGAEvent("click_library_cta", { source: "book_list_change", authenticated: true });
+                sendGAEvent("click_library_cta", { entry_point: "book_list_change", authenticated: true });
                 open();
               }}
               aria-label={`선택된 도서관: ${selectedLibrary}. 클릭하여 변경`}
@@ -517,7 +522,7 @@ export default function BookList({
             <button
               type="button"
               onClick={() => {
-                sendGAEvent("click_library_cta", { source: "book_list", authenticated: true });
+                sendGAEvent("click_library_cta", { entry_point: "book_list", authenticated: true });
                 open();
               }}
               aria-label="내 도서관 설정"
@@ -745,10 +750,7 @@ export default function BookList({
           isOpen={isLoginModalOpen}
           onClose={() => {
             setIsLoginModalOpen(false);
-            if (typeof window !== "undefined") {
-              sessionStorage.removeItem("pendingAction");
-              sessionStorage.removeItem("returnUrl");
-            }
+            clearAuthReturnContext();
           }}
           title={loginModalConfig.title}
           description={loginModalConfig.description}

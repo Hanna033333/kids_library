@@ -168,7 +168,7 @@ def search_books_service(
         }
 
     if sort == "confidence_score_desc":
-        query = query.order("confidence_score", desc=True)
+        query = query.order("confidence_score", desc=True, nullsfirst=False)
     elif sort in {"popular", "national_loan_count", "national_loan_count_desc"}:
         query = query.order("national_loan_count", desc=True, nullsfirst=False)
     else:  # 기본값: title (ㄱㄴㄷ순)
