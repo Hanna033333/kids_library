@@ -30,6 +30,7 @@ export interface Book {
   page_count?: number | null;
   text_level?: string | null;
   preview_urls?: string[] | null;
+  created_at?: string | null;
 }
 
 export interface LoanStatus {

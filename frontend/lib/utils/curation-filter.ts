@@ -71,18 +71,23 @@ export function buildCurationOrFilter(dbTag: string): string {
 }
 
 /**
+ * 주어진 Date를 KST(UTC+9) 기준 'YYYY-MM-DD' 문자열로 변환합니다.
+ * 서버(UTC)와 브라우저(로컬 타임존) 어디서 실행해도 동일한 KST 날짜를 반환합니다.
+ */
+export function getKstDateString(targetDate: Date = new Date()): string {
+  const kst = new Date(targetDate.getTime() + 9 * 60 * 60 * 1000)
+  const yyyy = kst.getUTCFullYear()
+  const mm = String(kst.getUTCMonth() + 1).padStart(2, '0')
+  const dd = String(kst.getUTCDate()).padStart(2, '0')
+  return `${yyyy}-${mm}-${dd}`
+}
+
+/**
  * 여름방학 추천도서 큐레이션 활성화 여부 확인 (8/20까지만 활성화)
  * KST 기준 2026년 8월 20일 23:59:59 (YYYY-MM-DD <= '2026-08-20') 까지만 true 반환
  */
 export function isSummerCurationActive(targetDate: Date = new Date()): boolean {
-  const utc = targetDate.getTime() + (targetDate.getTimezoneOffset() * 60 * 1000)
-  const kst = new Date(utc + (9 * 60 * 60 * 1000))
-  const yyyy = kst.getFullYear()
-  const mm = String(kst.getMonth() + 1).padStart(2, '0')
-  const dd = String(kst.getDate()).padStart(2, '0')
-  const dateStr = `${yyyy}-${mm}-${dd}`
-
-  return dateStr <= '2026-08-20'
+  return getKstDateString(targetDate) <= '2026-08-20'
 }
 
 /**
@@ -90,44 +95,211 @@ export function isSummerCurationActive(targetDate: Date = new Date()): boolean {
  * KST 기준 2026년 12월 15일부터 2027년 2월 말일(2/28)까지만 true 반환
  */
 export function isWinterVacationCurationActive(targetDate: Date = new Date()): boolean {
-  const utc = targetDate.getTime() + (targetDate.getTimezoneOffset() * 60 * 1000)
-  const kst = new Date(utc + (9 * 60 * 60 * 1000))
-  const yyyy = kst.getFullYear()
-  const mm = String(kst.getMonth() + 1).padStart(2, '0')
-  const dd = String(kst.getDate()).padStart(2, '0')
-  const dateStr = `${yyyy}-${mm}-${dd}`
-
+  const dateStr = getKstDateString(targetDate)
   return dateStr >= '2026-12-15' && dateStr <= '2027-02-28'
+}
+
+export interface HomePinnedCuration {
+  /** KST 기준 노출 시작일 (YYYY-MM-DD, inclusive) */
+  start: string
+  /** KST 기준 노출 종료일 (YYYY-MM-DD, inclusive) */
+  end: string
+  /** 고정 방식: 'taxonomy'는 ALL_TAXONOMY 일반 태그, 'caldecott'는 칼데콧 최상단 승격 */
+  kind: 'taxonomy' | 'caldecott'
+  /** 큐레이션 태그 */
+  tag: string
+  /** 운영 메모 */
+  label: string
+}
+
+/**
+ * 홈 동적 큐레이션 첫 번째 슬롯 시즌 고정 스케줄 (SSOT, KST 기준)
+ * - 구간은 서로 겹치지 않게 관리합니다.
+ * - 'taxonomy' 타입: weekly 3개 앞에 붙이고 weekly 내 동일 태그는 중복 제거 (3~4개 가변 노출)
+ * - 'caldecott' 타입: 칼데콧 수상작을 상단 첫 슬롯으로 승격하고 하단 고정 슬롯을 숨김
+ */
+export const HOME_PINNED_CURATIONS: readonly HomePinnedCuration[] = [
+  { start: '2026-12-01', end: '2026-12-25', kind: 'taxonomy', tag: '크리스마스', label: '크리스마스 시즌' },
+  { start: '2026-12-26', end: '2027-01-10', kind: 'taxonomy', tag: '새해', label: '새해 시즌' },
+  { start: '2027-01-26', end: '2027-02-01', kind: 'caldecott', tag: 'caldecott', label: '2027 칼데콧 발표 주간' },
+  { start: '2027-02-02', end: '2027-02-09', kind: 'taxonomy', tag: '명절', label: '설 연휴 시즌' },
+  { start: '2027-02-10', end: '2027-03-14', kind: 'taxonomy', tag: '적응', label: '새학기 입학·적응 시즌' },
+  { start: '2027-03-15', end: '2027-03-28', kind: 'taxonomy', tag: '우정', label: '새학기 친구·우정 시즌' },
+  { start: '2027-03-29', end: '2027-04-11', kind: 'taxonomy', tag: '봄', label: '봄 그림책 시즌' },
+] as const
+
+/**
+ * 주어진 날짜(KST)에 활성화된 홈 첫 번째 고정 큐레이션을 반환합니다. (없으면 null)
+ */
+export function getActiveHomePin(targetDate: Date = new Date()): HomePinnedCuration | null {
+  const dateStr = getKstDateString(targetDate)
+  return HOME_PINNED_CURATIONS.find((pin) => dateStr >= pin.start && dateStr <= pin.end) ?? null
+}
+
+export interface ResolvedHomeSchedule<T extends { tag: string }> {
+  dynamicTags: T[]
+  activePin: HomePinnedCuration | null
+  isCaldecottPinned: boolean
+}
+
+/**
+ * 주간 스케줄 3개에 활성 홈 고정 큐레이션을 결합합니다. (SSOT)
+ * - 'taxonomy' 고정: 맨 앞에 삽입하고 weekly 내 동일 태그는 중복 제거 (총 3~4개)
+ * - 'caldecott' 고정: dynamicTags는 weekly 3개 유지, isCaldecottPinned=true 반환
+ */
+export function applyHomePinnedCuration<T extends { tag: string }>(
+  weeklyTags: readonly T[],
+  allTaxonomy: readonly T[],
+  targetDate: Date = new Date(),
+): ResolvedHomeSchedule<T> {
+  const activePin = getActiveHomePin(targetDate)
+  if (!activePin) {
+    return {
+      dynamicTags: [...weeklyTags],
+      activePin: null,
+      isCaldecottPinned: false,
+    }
+  }
+
+  if (activePin.kind === 'caldecott') {
+    return {
+      dynamicTags: [...weeklyTags],
+      activePin,
+      isCaldecottPinned: true,
+    }
+  }
+
+  const pinnedItem = allTaxonomy.find((t) => t.tag === activePin.tag)
+  if (!pinnedItem) {
+    return {
+      dynamicTags: [...weeklyTags],
+      activePin,
+      isCaldecottPinned: false,
+    }
+  }
+
+  return {
+    dynamicTags: [pinnedItem, ...weeklyTags.filter((t) => t.tag !== activePin.tag)],
+    activePin,
+    isCaldecottPinned: false,
+  }
 }
 
 /**
  * 크리스마스 테마 큐레이션 홈 첫 번째 섹션 고정 노출 여부 확인 (12/25까지만 활성화)
- * KST 기준 2026년 12월 25일 23:59:59 (YYYY-MM-DD <= '2026-12-25') 까지만 true 반환
  */
 export function isChristmasCurationActive(targetDate: Date = new Date()): boolean {
-  const utc = targetDate.getTime() + (targetDate.getTimezoneOffset() * 60 * 1000)
-  const kst = new Date(utc + (9 * 60 * 60 * 1000))
-  const yyyy = kst.getFullYear()
-  const mm = String(kst.getMonth() + 1).padStart(2, '0')
-  const dd = String(kst.getDate()).padStart(2, '0')
-  const dateStr = `${yyyy}-${mm}-${dd}`
-
-  return dateStr <= '2026-12-25'
+  return getKstDateString(targetDate) <= '2026-12-25'
 }
 
 /**
- * 새해 테마 큐레이션 홈 첫 번째 섹션 고정 노출 여부 확인 (2026-12-26 ~ 2027-01-31)
- * 크리스마스(12/25) 종료 직후부터 2027년 1월 내내 공백 없이 활성화
+ * 새해 테마 큐레이션 홈 첫 번째 섹션 고정 노출 여부 확인 (2026-12-26 ~ 2027-01-10)
  */
 export function isNewYearCurationActive(targetDate: Date = new Date()): boolean {
-  const utc = targetDate.getTime() + (targetDate.getTimezoneOffset() * 60 * 1000)
-  const kst = new Date(utc + (9 * 60 * 60 * 1000))
-  const yyyy = kst.getFullYear()
-  const mm = String(kst.getMonth() + 1).padStart(2, '0')
-  const dd = String(kst.getDate()).padStart(2, '0')
-  const dateStr = `${yyyy}-${mm}-${dd}`
+  const dateStr = getKstDateString(targetDate)
+  return dateStr >= '2026-12-26' && dateStr <= '2027-01-10'
+}
 
-  return dateStr >= '2026-12-26' && dateStr <= '2027-01-31'
+function getCaldecottTagYear(raw: string | null | undefined): number {
+  if (!raw) return 0
+  const regex = /(?:caldecott|칼데콧)[-_]?(20\d{2})/gi
+  let maxYear = 0
+  let match: RegExpExecArray | null
+  while ((match = regex.exec(raw)) !== null) {
+    const year = Number(match[1])
+    if (year > maxYear) maxYear = year
+  }
+  return maxYear
+}
+
+/**
+ * 2027+ 최신 칼데콧 수상작 여부 판별
+ * - curation_tag에 연도 지정 태그(예: caldecott2027, 칼데콧2027)가 포함되었거나
+ * - 2027-01-01 이후 신규 등록(created_at >= '2027-01-01')된 칼데콧 도서를 최신 수상작으로 식별합니다.
+ */
+export function isRecentCaldecottBook(
+  book: { curation_tag?: string | null; created_at?: string | null },
+  recentSinceDate: string = '2027-01-01',
+): boolean {
+  const recentThresholdYear = Number(recentSinceDate.slice(0, 4)) || 2027
+  if (getCaldecottTagYear(book.curation_tag) >= recentThresholdYear) {
+    return true
+  }
+  const createdDate = book.created_at ? book.created_at.slice(0, 10) : ''
+  return createdDate >= recentSinceDate
+}
+
+/**
+ * 칼데콧 수상작 목록에서 최신 연도(2027+) 수상작을 최상단에 우선 배치합니다.
+ * - 최신 수상작이 ㄱㄴㄷ 뒤쪽 제목이어도 홈 7권 슬라이더와 목록 최상단에 노출되도록 보장합니다.
+ * - 기존 2000~2026 수상작은 제목 오름차순(ㄱㄴㄷ) 정렬을 그대로 유지합니다.
+ */
+export function prioritizeRecentCaldecottBooks<
+  T extends { title: string; curation_tag?: string | null; created_at?: string | null }
+>(books: readonly T[], recentSinceDate: string = '2027-01-01'): T[] {
+  return [...books].sort((a, b) => {
+    const isRecentA = isRecentCaldecottBook(a, recentSinceDate)
+    const isRecentB = isRecentCaldecottBook(b, recentSinceDate)
+
+    if (isRecentA !== isRecentB) {
+      return isRecentA ? -1 : 1
+    }
+
+    if (isRecentA && isRecentB) {
+      const yearA = getCaldecottTagYear(a.curation_tag)
+      const yearB = getCaldecottTagYear(b.curation_tag)
+      if (yearA !== yearB) return yearB - yearA
+
+      const createdA = a.created_at ? a.created_at.slice(0, 10) : ''
+      const createdB = b.created_at ? b.created_at.slice(0, 10) : ''
+      if (createdA !== createdB) return createdB.localeCompare(createdA)
+    }
+
+    return a.title.localeCompare(b.title, 'ko')
+  })
+}
+
+export interface HomeSectionVisibility {
+  showWinterShowcase: boolean
+  showTopCaldecott: boolean
+  dynamicCount: number
+  showBottomCaldecott: boolean
+  showSummerSection: boolean
+  showResearchSection: boolean
+}
+
+export type SectionBgColor = 'bg-white' | 'bg-muted-bg'
+
+export interface HomeSectionBgColors {
+  winter: SectionBgColor
+  topCaldecott: SectionBgColor
+  dynamic: SectionBgColor[]
+  theme: SectionBgColor
+  textbook: SectionBgColor
+  bottomCaldecott: SectionBgColor
+  summer: SectionBgColor
+  research: SectionBgColor
+}
+
+/**
+ * 홈 화면에 실제 노출되는 섹션 순서에 맞춰 bg-white ↔ bg-muted-bg 교차 배경색을 계산합니다.
+ * 칼데콧 상단 승격(하단 숨김), 방학 쇼케이스 유무, 3~4개 가변 동적 섹션 등
+ * 어떤 조합에서도 인접 섹션 배경색이 겹치지 않도록 보장합니다.
+ */
+export function resolveHomeSectionBgColors(visibility: HomeSectionVisibility): HomeSectionBgColors {
+  let idx = 0
+  const next = (): SectionBgColor => (idx++ % 2 === 0 ? 'bg-white' : 'bg-muted-bg')
+
+  const winter = visibility.showWinterShowcase ? next() : 'bg-white'
+  const topCaldecott = visibility.showTopCaldecott ? next() : 'bg-white'
+  const dynamic = Array.from({ length: visibility.dynamicCount }, () => next())
+  const theme = next()
+  const textbook = next()
+  const bottomCaldecott = visibility.showBottomCaldecott ? next() : 'bg-white'
+  const summer = visibility.showSummerSection ? next() : 'bg-white'
+  const research = visibility.showResearchSection ? next() : 'bg-white'
+
+  return { winter, topCaldecott, dynamic, theme, textbook, bottomCaldecott, summer, research }
 }
 
 /**

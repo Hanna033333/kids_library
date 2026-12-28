@@ -855,11 +855,11 @@
         "slug": "social"
       },
       {
-        "id": 10,
-        "subtitle": "처음 만난 친구와 다정하게 마음을 나누는 우정",
-        "title": "다정한 내 친구",
-        "tag": "우정",
-        "slug": "friendship"
+        "id": 1,
+        "subtitle": "눕자마자 스르륵, 잠투정 없는 포근한 수면 의식",
+        "title": "스르륵 꿀잠 그림책",
+        "tag": "잠자리",
+        "slug": "sleep"
       }
     ]
   },
@@ -875,11 +875,11 @@
         "slug": "self-esteem"
       },
       {
-        "id": 37,
-        "subtitle": "꽃피고 새싹 돋는 봄날의 싱그러운 생명력",
-        "title": "따스한 봄날 그림책",
-        "tag": "봄",
-        "slug": "spring"
+        "id": 18,
+        "subtitle": "오늘 하루 속상했던 아이 마음을 안아주는 다정한 품",
+        "title": "따뜻한 위로 그림책",
+        "tag": "위로",
+        "slug": "comfort"
       },
       {
         "id": 31,

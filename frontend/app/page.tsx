@@ -6,7 +6,12 @@ import { createClient } from '@/lib/supabase'
 import { ALL_TAXONOMY, CurationTag } from '@/lib/constants/taxonomy'
 import weeklySchedule from '../shared/weekly_schedule.json'
 
-import { isSummerCurationActive, isWinterVacationCurationActive, isChristmasCurationActive, isNewYearCurationActive } from '@/lib/utils/curation-filter'
+import {
+  getKstDateString,
+  applyHomePinnedCuration,
+  isSummerCurationActive,
+  isWinterVacationCurationActive,
+} from '@/lib/utils/curation-filter'
 
 export const revalidate = 3600; // 1시간 주기 ISR 캐시 활성화
 
@@ -51,16 +56,16 @@ export const metadata: Metadata = {
 export default async function HomePage() {
   const supabase = createClient()
 
-  // KST (UTC+9) 날짜 구하기
+  // KST (UTC+9) 날짜 구하기 (서버에서 1회 판정해 클라이언트로 전달하여 Hydration 불일치 방지)
   const now = new Date()
-  const kstOffset = 9 * 60 * 60 * 1000
-  const kstNow = new Date(now.getTime() + kstOffset)
-  const dateStr = kstNow.toISOString().split('T')[0] // "YYYY-MM-DD"
+  const dateStr = getKstDateString(now) // "YYYY-MM-DD"
+  const summerActive = isSummerCurationActive(now)
+  const winterActive = isWinterVacationCurationActive(now)
 
-  let selectedTags: CurationTag[];
+  let weeklyTags: CurationTag[];
   const matched = weeklySchedule.find(item => dateStr >= item.start && dateStr <= item.end);
   if (matched) {
-    selectedTags = matched.curations as any[];
+    weeklyTags = matched.curations as any[];
   } else {
     // 14일(2주) 단위 시드 계산 (UTC Unix timestamp 기반 일수 계산으로 백엔드와 100% 동기화)
     const daysSinceEpoch = Math.floor(now.getTime() / (1000 * 60 * 60 * 24))
@@ -76,30 +81,23 @@ export default async function HomePage() {
     // 이미 검증된 weeklySchedule 세트 중 하나를 대칭적으로 선택 (FE/BE 100% 정합성 및 가용성 보장)
     const targetIdx = Math.floor(seededRandom() * weeklySchedule.length)
     const safeIdx = Math.max(0, Math.min(targetIdx, weeklySchedule.length - 1))
-    selectedTags = weeklySchedule[safeIdx].curations as any[]
+    weeklyTags = weeklySchedule[safeIdx].curations as any[]
   }
 
-  // 2026년 12월 25일(KST)까지 크리스마스 테마를 홈 첫 번째 섹션에 고정 배치 (중복 제거)
-  if (isChristmasCurationActive(now)) {
-    const christmasTag = ALL_TAXONOMY.find(t => t.tag === '크리스마스')
-    if (christmasTag) {
-      selectedTags = [christmasTag, ...selectedTags.filter(t => t.tag !== '크리스마스')]
-    }
-  } else if (isNewYearCurationActive(now)) {
-    // 2026년 12월 26일 ~ 2027년 1월 31일(KST)까지 새해 테마를 홈 첫 번째 섹션에 고정 배치 (중복 제거)
-    const newYearTag = ALL_TAXONOMY.find(t => t.tag === '새해')
-    if (newYearTag) {
-      selectedTags = [newYearTag, ...selectedTags.filter(t => t.tag !== '새해')]
-    }
-  }
+  // 시즌 고정 스케줄(HOME_PINNED_CURATIONS) 적용 (3~4개 가변 노출 / 칼데콧 기간 최상단 승격)
+  const { dynamicTags: selectedTags, isCaldecottPinned } = applyHomePinnedCuration(
+    weeklyTags,
+    ALL_TAXONOMY,
+    now,
+  )
 
   // 서버 사이드 병렬 데이터 페칭 (홈 화면에서는 도서관 소장 정보 조인을 생략하여 TTFB 단축)
   // 클라이언트에서 유저의 선호 연령대에 맞춰 우선 재정렬할 수 있도록 서가별로 14권씩 페칭합니다.
   const [researchBooks, caldecottBooks, summerBooks, winterBooks, textbookBooks, themeBooks, ...dynamicBooks] = await Promise.all([
     getResearchCouncilBooks(14, supabase, false, true),
     getCaldecottBooks(supabase, false, true),
-    isSummerCurationActive(now) ? getSummerBooks(14, supabase, false, true) : Promise.resolve([]),
-    isWinterVacationCurationActive(now) ? getAllWinterBooks(supabase, false, true) : Promise.resolve([]),
+    summerActive ? getSummerBooks(14, supabase, false, true) : Promise.resolve([]),
+    winterActive ? getAllWinterBooks(supabase, false, true) : Promise.resolve([]),
     getTextbookBooks(undefined, 6, supabase, false, true),
     getBooksByTag('환경보호', 14, supabase, false, true),
     ...selectedTags.map(t => getBooksByTag(t.tag, 14, supabase, false, true))
@@ -157,13 +155,16 @@ export default async function HomePage() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
       <HomePageClient
-        initialCaldecottBooks={caldecottBooks.slice(0, 7)}
+        initialCaldecottBooks={caldecottBooks}
         initialResearchBooks={researchBooks}
         initialSummerBooks={summerBooks}
         initialWinterBooks={winterBooks}
         initialTextbookBooks={textbookBooks}
         initialThemeBooks={themeBooks}
         dynamicCurations={dynamicCurations}
+        isCaldecottPinned={isCaldecottPinned}
+        isWinterVacationActive={winterActive}
+        isSummerVacationActive={summerActive}
       />
     </>
   )

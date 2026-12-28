@@ -25,10 +25,15 @@
 - 탭별 최대 10권 가로 스크롤 카드 슬라이더(`excludeTag="겨울방학2026"`) 및 PC 좌/우 스크롤 버튼 제공
 - 하단 링크: `"2026 겨울방학 추천도서 전체보기 >"` (`/collections/curation/winter-vacation`)
 
-### 1-3. AI 주간 동적 큐레이션 섹션 (`CurationSection` 반복)
-- `shared/weekly_schedule.json`의 KST 날짜 구간 매칭(미매칭 시 7일 주기 결정론적 선택)
+### 1-3. AI 주간 동적 큐레이션 & 시즌 첫 슬롯 고정 섹션 (`CurationSection` 반복)
+- `shared/weekly_schedule.json`의 KST 날짜 구간 매칭(미매칭 시 14일 주기 결정론적 선택)으로 기본 3개 테마를 선정
+- **시즌 첫 슬롯 고정 스케줄 (`HOME_PINNED_CURATIONS`, KST 기준 SSOT)**:
+  - 일반 테마 고정(`taxonomy`): weekly 3개 맨 앞에 삽입하고 weekly 안에 동일 태그가 있으면 뒤에서 중복 제거 (**3~4개 가변 노출**)
+  - 칼데콧 승격(`caldecott`): `2027-01-26 ~ 2027-02-01` 기간에 칼데콧 수상작을 상단 첫 슬롯으로 승격하고 하단 4번 고정 슬롯을 숨겨 중복 노출 방지 (2027+ 신규/연도 태그 수상작은 제목 ㄱㄴㄷ 순보다 최우선 배치)
+  - 2026-12 ~ 2027-04 고정 일정: `크리스마스(~12/25)` → `새해(12/26~01/10)` → `고정 없음(01/11~01/25)` → `칼데콧(01/26~02/01)` → `명절(02/02~02/09)` → `적응(02/10~03/14)` → `우정(03/15~03/28)` → `봄(03/29~04/11)` → 이후 일반 weekly 로테이션 복귀
+- 서버(`app/page.tsx`)에서 KST 기준 시즌 활성 플래그(`isCaldecottPinned`, `isWinterVacationActive`, `isSummerVacationActive`)를 1회 판정해 클라이언트로 전달하여 Hydration 불일치 방지
 - 각 섹션은 2단 타이틀(서브 타이틀 위 / 메인 타이틀 아래) + `>` 더보기 링크 + 가로 스크롤 슬라이더(7권)
-- 배경색: `bg-white` ↔ `bg-muted-bg` 교차 배치
+- 배경색: 실제 렌더링되는 섹션 순서 기준으로 `resolveHomeSectionBgColors()`가 `bg-white` ↔ `bg-muted-bg`를 동적 교차 배치
 - 각 카드(`BookCard`)는 해당 섹션 대표 태그(`excludeTag`)를 하단 태그에서 제외
 
 ### 1-4. 50+ 전문 테마 큐레이션 쇼케이스 (`ThemeCurationShowcase`)
@@ -44,8 +49,8 @@
 - 하단 링크: `"{탭명} 교과서 수록도서 전체보기 >"` (`/books?curation=교과서수록[&tag=초등N학년]`)
 
 ### 1-6. 고정/시즌 큐레이션 섹션 (`CurationSection`)
-- **칼데콧 수상작** → `/books?curation=caldecott`
-- **2026 여름방학 추천도서** (조건부: KST `2026-08-20` 이하 & 도서 1권 이상일 때만 노출)
+- **칼데콧 수상작** → `/books?curation=caldecott` *(단, `2027-01-26 ~ 2027-02-01` 상단 승격 기간에는 하단 슬롯 숨김 처리, 전체 풀 전달 및 2027+ 수상작 우선 정렬)*
+- **2026 여름방학 추천도서** (조건부: KST `2026-08-20` 이하 & 도서 7권 이상일 때만 노출)
 - **어린이도서연구회 추천** → `/books?curation=research-council`
 
 ### 1-7. 하단 공지사항 바 & 푸터

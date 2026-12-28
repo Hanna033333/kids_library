@@ -18,7 +18,12 @@ import TextbookCurationShowcase from '@/components/home/TextbookCurationShowcase
 import ThemeCurationShowcase from '@/components/home/ThemeCurationShowcase'
 import WinterVacationShowcase from '@/components/home/WinterVacationShowcase'
 import SpotlightBanner from '@/components/home/SpotlightBanner'
-import { isSummerCurationActive, isWinterVacationCurationActive } from '@/lib/utils/curation-filter'
+import {
+  isSummerCurationActive,
+  isWinterVacationCurationActive,
+  isRecentCaldecottBook,
+  resolveHomeSectionBgColors,
+} from '@/lib/utils/curation-filter'
 import { getCurationMoreLink } from '@/lib/utils/curation-link'
 import { sortBooksByAgePreference } from '@/lib/utils/age'
 import latestNotice from '@/shared/latest_notice.json'
@@ -38,6 +43,9 @@ interface HomePageClientProps {
   initialTextbookBooks?: Book[];
   initialThemeBooks?: Book[];
   dynamicCurations?: DynamicCuration[];
+  isCaldecottPinned?: boolean;
+  isWinterVacationActive?: boolean;
+  isSummerVacationActive?: boolean;
 }
 
 export default function HomePageClient({
@@ -47,16 +55,16 @@ export default function HomePageClient({
   initialWinterBooks = [],
   initialTextbookBooks = [],
   initialThemeBooks = [],
-  dynamicCurations = []
+  dynamicCurations = [],
+  isCaldecottPinned = false,
+  isWinterVacationActive = isWinterVacationCurationActive(),
+  isSummerVacationActive = isSummerCurationActive(),
 }: HomePageClientProps) {
   const router = useRouter()
   const { user, preferredChildAge } = useAuth()
   const [researchBooks, setResearchBooks] = useState<Book[]>(initialResearchBooks)
   const [caldecottBooks] = useState<Book[]>(initialCaldecottBooks)
   const [summerBooks, setSummerBooks] = useState<Book[]>(initialSummerBooks)
-  const showWinterShowcase = isWinterVacationCurationActive() && initialWinterBooks.length >= 7
-  const sectionOffset = showWinterShowcase ? 1 : 0
-  const afterDynamicIdx = sectionOffset + dynamicCurations.length
   const preferredAge = user ? preferredChildAge : null
 
   // 교과서 수록 도서를 제외한 모든 큐레이션 서가에 선호 연령대 우선 맞춤 정렬 적용
@@ -67,9 +75,20 @@ export default function HomePageClient({
     }))
   }, [dynamicCurations, preferredAge])
 
+  // 칼데콧 승격 기간에는 2027+ 최신 수상작을 선호 연령대 정렬보다 우선 고정해 홈 7권 내 노출 보장
   const displayedCaldecottBooks = useMemo(() => {
+    if (isCaldecottPinned) {
+      const recent = caldecottBooks.filter((b) => isRecentCaldecottBook(b))
+      const older = caldecottBooks.filter((b) => !isRecentCaldecottBook(b))
+      if (recent.length > 0) {
+        return [
+          ...sortBooksByAgePreference(recent, preferredAge),
+          ...sortBooksByAgePreference(older, preferredAge),
+        ].slice(0, 7)
+      }
+    }
     return sortBooksByAgePreference(caldecottBooks, preferredAge, 7)
-  }, [caldecottBooks, preferredAge])
+  }, [caldecottBooks, preferredAge, isCaldecottPinned])
 
   const displayedSummerBooks = useMemo(() => {
     return sortBooksByAgePreference(summerBooks, preferredAge, 7)
@@ -78,6 +97,22 @@ export default function HomePageClient({
   const displayedResearchBooks = useMemo(() => {
     return sortBooksByAgePreference(researchBooks, preferredAge, 7)
   }, [researchBooks, preferredAge])
+
+  const showWinterShowcase = isWinterVacationActive && initialWinterBooks.length >= 7
+  const showTopCaldecott = isCaldecottPinned && displayedCaldecottBooks.length >= 7
+  const visibleDynamicCurations = displayedDynamicCurations.filter((c) => c.books.length >= 7)
+  const showBottomCaldecott = !showTopCaldecott && displayedCaldecottBooks.length >= 7
+  const showSummerSection = isSummerVacationActive && displayedSummerBooks.length >= 7
+  const showResearchSection = displayedResearchBooks.length >= 7
+
+  const sectionBgColors = resolveHomeSectionBgColors({
+    showWinterShowcase,
+    showTopCaldecott,
+    dynamicCount: visibleDynamicCurations.length,
+    showBottomCaldecott,
+    showSummerSection,
+    showResearchSection,
+  })
 
   // 회원 탈퇴 팝업 상태
   const [isWithdrawnPopupOpen, setIsWithdrawnPopupOpen] = useState(false)
@@ -106,10 +141,10 @@ export default function HomePageClient({
 
   // 여름방학 추천 도서 로드 (8/20까지만 활성화)
   useEffect(() => {
-    if (isSummerCurationActive() && summerBooks.length === 0) {
+    if (isSummerVacationActive && summerBooks.length === 0) {
       getSummerBooks(7).then(setSummerBooks)
     }
-  }, [])
+  }, [isSummerVacationActive])
 
   return (
     <main className="min-h-screen bg-muted-bg">
@@ -167,12 +202,25 @@ export default function HomePageClient({
       {showWinterShowcase && (
         <WinterVacationShowcase
           initialBooks={initialWinterBooks}
-          bgColor="bg-white"
+          bgColor={sectionBgColors.winter}
+        />
+      )}
+
+      {/* 0-b. 칼데콧 수상작 최상단 승격 섹션 (2027-01-26 ~ 2027-02-01, 승격 시 하단 중복 숨김) */}
+      {showTopCaldecott && (
+        <CurationSection
+          subtitle="미국 도서관 최고의 영예"
+          title="칼데콧 수상작"
+          books={displayedCaldecottBooks}
+          href={getCurationMoreLink({ curation: 'caldecott' })}
+          onViewMore={() => sendGAEvent('click_view_more', { section: 'caldecott' })}
+          bgColor={sectionBgColors.topCaldecott}
+          sectionTag="caldecott"
         />
       )}
 
       {/* 1. AI 주간 큐레이션 서가 */}
-      {displayedDynamicCurations.map((curation, index) => (
+      {visibleDynamicCurations.map((curation, index) => (
         <CurationSection
           key={curation.tag}
           subtitle={curation.subtitle}
@@ -180,7 +228,7 @@ export default function HomePageClient({
           books={curation.books}
           href={getCurationMoreLink({ curation: curation.tag, age: preferredAge })}
           onViewMore={() => sendGAEvent('click_view_more', { section: curation.tag })}
-          bgColor={(index + sectionOffset) % 2 === 0 ? 'bg-white' : 'bg-muted-bg'}
+          bgColor={sectionBgColors.dynamic[index]}
           sectionTag={curation.tag}
         />
       ))}
@@ -189,46 +237,50 @@ export default function HomePageClient({
       <ThemeCurationShowcase
         initialBooks={initialThemeBooks}
         preferredAge={preferredAge}
-        bgColor={afterDynamicIdx % 2 === 0 ? 'bg-white' : 'bg-muted-bg'}
+        bgColor={sectionBgColors.theme}
       />
 
       {/* 3. 📖 2022 개정 교과서 수록도서 쇼케이스 (학년별 가로 스크롤 탭) */}
-      <TextbookCurationShowcase initialBooks={initialTextbookBooks} bgColor={(afterDynamicIdx + 1) % 2 === 0 ? 'bg-white' : 'bg-muted-bg'} />
+      <TextbookCurationShowcase initialBooks={initialTextbookBooks} bgColor={sectionBgColors.textbook} />
 
-      {/* 4. 칼데콧 수상작 섹션 */}
-      <CurationSection
-        subtitle="미국 도서관 최고의 영예"
-        title="칼데콧 수상작"
-        books={displayedCaldecottBooks}
-        href={getCurationMoreLink({ curation: 'caldecott' })}
-        onViewMore={() => sendGAEvent('click_view_more', { section: 'caldecott' })}
-        bgColor={(afterDynamicIdx + 2) % 2 === 0 ? 'bg-white' : 'bg-muted-bg'}
-        sectionTag="caldecott"
-      />
+      {/* 4. 칼데콧 수상작 섹션 (상단 승격 기간에는 중복 노출 방지) */}
+      {showBottomCaldecott && (
+        <CurationSection
+          subtitle="미국 도서관 최고의 영예"
+          title="칼데콧 수상작"
+          books={displayedCaldecottBooks}
+          href={getCurationMoreLink({ curation: 'caldecott' })}
+          onViewMore={() => sendGAEvent('click_view_more', { section: 'caldecott' })}
+          bgColor={sectionBgColors.bottomCaldecott}
+          sectionTag="caldecott"
+        />
+      )}
 
       {/* 5. 2026 여름방학 추천도서 섹션 (시즌 조건부) */}
-      {isSummerCurationActive() && displayedSummerBooks.length > 0 && (
+      {showSummerSection && (
         <CurationSection
           subtitle="교육청이 엄선한 학년별 필독서"
           title="여름방학 추천도서"
           books={displayedSummerBooks}
           href={getCurationMoreLink({ curation: 'summer-vacation' })}
           onViewMore={() => sendGAEvent('click_view_more', { section: 'summer_vacation' })}
-          bgColor="bg-white"
+          bgColor={sectionBgColors.summer}
           sectionTag="여름방학2026"
         />
       )}
 
       {/* 6. 어린이도서연구회 추천 섹션 */}
-      <CurationSection
-        subtitle="전문가가 엄선한 필독서"
-        title="어린이도서연구회 추천"
-        books={displayedResearchBooks}
-        href={getCurationMoreLink({ curation: 'research-council' })}
-        onViewMore={() => sendGAEvent('click_view_more', { section: 'research_council' })}
-        bgColor={(afterDynamicIdx + 3) % 2 === 0 ? 'bg-white' : 'bg-muted-bg'}
-        sectionTag="어린이도서연구회"
-      />
+      {showResearchSection && (
+        <CurationSection
+          subtitle="전문가가 엄선한 필독서"
+          title="어린이도서연구회 추천"
+          books={displayedResearchBooks}
+          href={getCurationMoreLink({ curation: 'research-council' })}
+          onViewMore={() => sendGAEvent('click_view_more', { section: 'research_council' })}
+          bgColor={sectionBgColors.research}
+          sectionTag="어린이도서연구회"
+        />
+      )}
 
       {/* 디바이더 */}
       < div className="border-t border-gray-200" ></div >

@@ -1,17 +1,18 @@
 import { createClient } from './supabase'
 import { Book } from './types'
 import { SupabaseClient } from '@supabase/supabase-js'
+import { prioritizeRecentCaldecottBooks } from './utils/curation-filter'
 
 /**
- * 칼데콧 수상작 가져오기 (2000-2026)
- * curation_tag = 'caldecott'인 도서 조회
+ * 칼데콧 수상작 가져오기 (2000-2027)
+ * curation_tag = 'caldecott'인 도서 조회 (최신 연도 수상작 최우선 + 기존 수상작 제목 ㄱㄴㄷ 순)
  */
 export async function getCaldecottBooks(client?: SupabaseClient, includeLibraryInfo: boolean = false, failOnError: boolean = false): Promise<Book[]> {
     const supabase = client || createClient()
 
     const selectFields = includeLibraryInfo
-        ? 'id, title, author, publisher, category, age, image_url, isbn, curation_tag, library_info:book_library_info(library_name, callno)'
-        : 'id, title, author, publisher, category, age, image_url, isbn, curation_tag';
+        ? 'id, title, author, publisher, category, age, image_url, isbn, curation_tag, created_at, library_info:book_library_info(library_name, callno)'
+        : 'id, title, author, publisher, category, age, image_url, isbn, curation_tag, created_at';
 
     const { data, error } = await supabase
         .from('childbook_items')
@@ -31,5 +32,5 @@ export async function getCaldecottBooks(client?: SupabaseClient, includeLibraryI
         return []
     }
 
-    return (data as any) || []
+    return prioritizeRecentCaldecottBooks(((data as any) || []) as Book[])
 }
