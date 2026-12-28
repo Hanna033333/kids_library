@@ -2,7 +2,7 @@ import { Metadata } from 'next'
 import { Suspense } from 'react'
 import { PageLoader } from '@/components/ui/PageLoader'
 import ResearchCouncilClient from './ResearchCouncilClient'
-import { createClient } from '@/lib/supabase-server'
+import { createClient } from '@/lib/supabase'
 import { getResearchCouncilBooks } from '@/lib/home-api'
 
 export const metadata: Metadata = {

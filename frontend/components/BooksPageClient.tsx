@@ -28,6 +28,9 @@ interface BooksPageClientProps {
     overrideAge?: string;
     initialPage?: BooksResponse;
     initialSort?: string;
+    initialCuration?: string;
+    initialAge?: string;
+    initialTag?: string;
     initialAvailableAges?: string[];
 }
 
@@ -43,7 +46,7 @@ const AGE_LABELS: Record<string, string> = {
 // AI 큐레이션이 아닌 정적/특수 큐레이션 목록 (AI 신뢰도순 정렬 제외)
 const NON_AI_CURATIONS = ['겨울방학', 'winter-vacation', '겨울방학2026', '여름방학', 'summer-vacation', '여름방학2026', '어린이도서연구회', 'research-council', 'caldecott', 'textbook', '교과서수록'];
 
-export default function BooksPageClient({ overrideCuration, overrideAge, initialPage, initialSort, initialAvailableAges }: BooksPageClientProps) {
+export default function BooksPageClient({ overrideCuration, overrideAge, initialPage, initialSort, initialCuration, initialAge, initialTag, initialAvailableAges }: BooksPageClientProps) {
     const initialBooks = initialPage?.data;
     const router = useRouter();
     const searchParams = useSearchParams();
@@ -397,7 +400,18 @@ export default function BooksPageClient({ overrideCuration, overrideAge, initial
         return <PageLoader />;
     }
 
-    const currentInitialPage = (initialPage && sortFilter === initialSort && curationFilter === overrideCuration && !searchQuery && !authorFilter && !ageFilter && !tagFilter)
+    const expectedInitialCuration = initialCuration ?? overrideCuration ?? '';
+    const expectedInitialAge = initialAge ?? (overrideAge ? normalizeAge(overrideAge) : '');
+    const expectedInitialTag = initialTag ?? '';
+    const currentInitialPage = (
+        initialPage &&
+        sortFilter === initialSort &&
+        curationFilter === expectedInitialCuration &&
+        ageFilter === expectedInitialAge &&
+        tagFilter === expectedInitialTag &&
+        !searchQuery &&
+        !authorFilter
+    )
         ? initialPage
         : undefined;
 

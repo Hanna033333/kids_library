@@ -1,4 +1,4 @@
-import { createClient } from './supabase-server'
+import { createClient } from './supabase'
 import { Book, BooksResponse } from './types'
 import { SupabaseClient } from '@supabase/supabase-js'
 import { AGE_MAP } from './constants/age-map'

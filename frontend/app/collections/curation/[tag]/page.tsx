@@ -1,7 +1,7 @@
 import BooksPageClient from "@/components/BooksPageClient";
 import { Metadata } from 'next'
 import { VALID_TAXONOMY, VALID_AI_TAGS } from '@/lib/constants/taxonomy'
-import { createClient } from '@/lib/supabase-server'
+import { createClient } from '@/lib/supabase'
 import { getBooksFromServer } from '@/lib/books-api-server'
 import { getAvailableAgesForCuration } from '@/lib/home-api'
 import { Suspense } from 'react'

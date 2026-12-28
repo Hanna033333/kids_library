@@ -12,6 +12,7 @@ interface Props {
         q?: string;
         tag?: string;
         sort?: string;
+        author?: string;
     }
 }
 
@@ -150,12 +151,30 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
     }
 }
 
-import { createClient } from '@/lib/supabase-server'
-import { getAgeGroupKey } from '@/lib/utils/age'
+import { createClient } from '@/lib/supabase'
+import { getBooksFromServer } from '@/lib/books-api-server'
+import { getAvailableAgesForCuration } from '@/lib/home-api'
+import { BooksResponse } from '@/lib/types'
+import { cleanCurationTag } from '@/lib/utils/curation-filter'
 import { permanentRedirect } from 'next/navigation'
 import { buildWinterVacationRedirectUrl } from '@/lib/utils/curation-link'
 
 export const dynamic = 'force-dynamic';
+
+const SPECIAL_CURATIONS = [
+    'winter-vacation', '겨울방학', '겨울방학2026',
+    'summer-vacation', '여름방학', '여름방학2026',
+    'research-council', '어린이도서연구회',
+    'caldecott', 'textbook', '교과서수록',
+];
+
+function safeDecodeParam(value: string): string {
+    try {
+        return decodeURIComponent(value);
+    } catch {
+        return value;
+    }
+}
 
 export default async function BooksPage({ searchParams }: Props) {
     const winterRedirectUrl = buildWinterVacationRedirectUrl(searchParams)
@@ -163,73 +182,93 @@ export default async function BooksPage({ searchParams }: Props) {
         permanentRedirect(winterRedirectUrl)
     }
 
-    const { curation: rawCuration, tag: rawTag } = searchParams
-    const curation = rawCuration ? decodeURIComponent(rawCuration) : undefined
-    const tag = rawTag ? decodeURIComponent(rawTag) : undefined
+    const { curation: rawCuration, tag: rawTag, age: rawAge, sort: rawSort, q: rawQ, author: rawAuthor } = searchParams
+    const decodedCuration = rawCuration ? safeDecodeParam(rawCuration) : undefined
+    const hasPollutedCuration = Boolean(decodedCuration && (decodedCuration.includes('?') || decodedCuration.includes('&')))
+    const curation = decodedCuration && !hasPollutedCuration ? cleanCurationTag(decodedCuration) : undefined
+    const decodedTag = rawTag ? safeDecodeParam(rawTag) : undefined
+    const normalizedTag = (() => {
+        if (!decodedTag || decodedTag === 'all') return undefined
+        const match = decodedTag.match(/초등\s*(\d)학년|초등학교\s*(\d)학년|(\d)학년/)
+        if (match) {
+            const num = match[1] || match[2] || match[3]
+            return `초등${num}학년`
+        }
+        return decodedTag
+    })()
+    const decodedAge = rawAge ? safeDecodeParam(rawAge) : undefined
+    const normalizedAge = decodedAge === 'teen' ? '13+' : (decodedAge === 'all' ? undefined : decodedAge)
+    const hasSearchOrAuthor = Boolean(rawQ?.trim() || rawAuthor?.trim())
+
     let jsonLd = null;
+    let initialPage: BooksResponse | undefined = undefined;
     let initialAvailableAges: string[] | undefined = undefined;
 
     const searchEntries = Object.entries(searchParams).filter(([_, v]) => v !== undefined) as [string, string][]
     const queryString = new URLSearchParams(searchEntries).toString()
     const pageKey = queryString || 'default'
 
-    // curation 값이 있고, 알려진 큐레이션 태그인 경우 서버 사이드에서 데이터를 가져와 구조화된 데이터 생성
-    const isKnownCuration = ['winter-vacation', '겨울방학', '겨울방학2026', 'summer-vacation', '여름방학', '여름방학2026', 'research-council', 'caldecott', 'textbook', '교과서수록'].includes(curation || '') ||
-        (curation && VALID_AI_TAGS.includes(curation));
-    if (curation && isKnownCuration) {
+    // curation 값이 있고 알려진 큐레이션 태그인 경우 서버에서 1페이지를 조회해 JSON-LD와 초기 목록을 함께 제공 (클라이언트 이중 조회 방지)
+    const isKnownCuration = Boolean(
+        curation && (SPECIAL_CURATIONS.includes(curation) || VALID_AI_TAGS.includes(curation))
+    );
+    const isTextbook = curation === 'textbook' || curation === '교과서수록';
+    const defaultSort = curation && !SPECIAL_CURATIONS.includes(curation) ? 'confidence_score_desc' : 'title';
+    const resolvedSort = rawSort || defaultSort;
+
+    if (curation && isKnownCuration && !hasSearchOrAuthor) {
         const supabase = createClient()
-        let query = supabase
-            .from('childbook_items')
-            .select('id, title, author, isbn, image_url, age')
-            .or('is_hidden.is.null,is_hidden.eq.false')
-            .not('image_url', 'is', null)
-            .neq('image_url', '')
-            .not('image_url', 'ilike', '%noimg%')
-
-        const SPECIAL_TAGS = ['winter-vacation', 'summer-vacation', 'research-council', 'caldecott', '겨울방학2026', '여름방학2026', '어린이도서연구회', 'textbook', '교과서수록'];
-        if (SPECIAL_TAGS.includes(curation)) {
-            let tagValue = curation;
-            if (curation === 'summer-vacation' || curation === '여름방학') tagValue = '여름방학2026';
-            if (curation === 'winter-vacation' || curation === '겨울방학') tagValue = '겨울방학2026';
-            if (curation === 'textbook' || curation === '교과서수록') tagValue = '교과서수록';
-            query = query.ilike('curation_tag', `%${tagValue}%`);
-            if (tag) {
-                query = query.ilike('curation_tag', `%${tag}%`);
-            }
-        } else {
-            const orFilter = `curation_tag.eq."${curation}",curation_tag.like."${curation},%",curation_tag.eq."#${curation}",curation_tag.like."#${curation},%"`;
-            query = query.or(orFilter);
-        }
-
-        const { data: books } = await query.order('title', { ascending: true })
-
-        if (books && books.length > 0) {
-            initialAvailableAges = Array.from(new Set(books.map((b: any) => b.age ? getAgeGroupKey(b.age) : '').filter(Boolean)));
-            jsonLd = {
-                '@context': 'https://schema.org',
-                '@type': 'ItemList',
-                name: `${curation} 도서 목록 - 책자리`,
-                description: `${curation} 관련 도서 및 그림책 목록`,
-                url: `https://checkjari.com/books${queryString ? `?${queryString}` : ''}`,
-                numberOfItems: books.length,
-                itemListElement: books.map((book, index) => ({
-                    '@type': 'ListItem',
-                    position: index + 1,
-                    item: {
-                        '@type': 'Book',
-                        name: book.title,
-                        author: {
-                            '@type': 'Person',
-                            name: book.author,
-                        },
-                        isbn: book.isbn,
-                        image: book.image_url,
-                        url: `https://checkjari.com/book/${book.id}`,
+        try {
+            const [booksPage, availableAges] = await Promise.all([
+                getBooksFromServer({
+                    page: 1,
+                    limit: 24,
+                    filters: {
+                        curation,
+                        age: normalizedAge,
+                        tag: normalizedTag,
+                        sort: resolvedSort,
                     },
-                })),
+                    client: supabase,
+                }),
+                isTextbook
+                    ? Promise.resolve(undefined)
+                    : getAvailableAgesForCuration(curation, supabase),
+            ])
+            initialPage = booksPage
+            initialAvailableAges = availableAges
+
+            if (booksPage.data.length > 0) {
+                jsonLd = {
+                    '@context': 'https://schema.org',
+                    '@type': 'ItemList',
+                    name: `${curation} 도서 목록 - 책자리`,
+                    description: `${curation} 관련 도서 및 그림책 목록`,
+                    url: `https://checkjari.com/books${queryString ? `?${queryString}` : ''}`,
+                    numberOfItems: booksPage.total,
+                    itemListElement: booksPage.data.slice(0, 10).map((book, index) => ({
+                        '@type': 'ListItem',
+                        position: index + 1,
+                        item: {
+                            '@type': 'Book',
+                            name: book.title,
+                            author: {
+                                '@type': 'Person',
+                                name: book.author || '저자 미상',
+                            },
+                            isbn: book.isbn || '',
+                            image: book.image_url || '',
+                            url: `https://checkjari.com/book/${book.id}`,
+                        },
+                    })),
+                }
             }
+        } catch (err) {
+            console.error('Error fetching initial books for /books:', err)
         }
     }
+
+    const canReuseInitialPage = Boolean(initialPage && resolvedSort !== 'callno' && resolvedSort !== 'pangyo_callno')
 
     return (
         <>
@@ -240,7 +279,15 @@ export default async function BooksPage({ searchParams }: Props) {
                 />
             )}
             <Suspense fallback={<PageLoader />}>
-                <BooksPageClient key={pageKey} initialAvailableAges={initialAvailableAges} />
+                <BooksPageClient
+                    key={pageKey}
+                    initialPage={canReuseInitialPage ? initialPage : undefined}
+                    initialSort={canReuseInitialPage ? resolvedSort : undefined}
+                    initialCuration={canReuseInitialPage ? curation : undefined}
+                    initialAge={canReuseInitialPage ? normalizedAge : undefined}
+                    initialTag={canReuseInitialPage ? normalizedTag : undefined}
+                    initialAvailableAges={initialAvailableAges}
+                />
             </Suspense>
         </>
     );

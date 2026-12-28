@@ -74,7 +74,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 import { getBooksFromServer } from '@/lib/books-api-server'
-import { createClient } from '@/lib/supabase-server'
+import { createClient } from '@/lib/supabase'
 import { getBooksByAge } from '@/lib/home-api'
 
 export default async function AgeCollectionPage({ params }: Props) {
@@ -86,7 +86,7 @@ export default async function AgeCollectionPage({ params }: Props) {
     // 서버에서 두 데이터를 병렬 패치 → SSR 단계에서 올바른 순서 확정
     const [initialPage, recommendedBooks] = await Promise.all([
         getBooksFromServer({ page: 1, limit: 24, filters: { age, sort: 'title' }, client: supabase }),
-        getBooksByAge(age, 7)
+        getBooksByAge(age, 7, supabase)
     ])
 
     // 연령별 캔메넘 7권을 앞으로, 나머지는 포함되지 않은 쿽(ㄱㄴㄷ)순 유지

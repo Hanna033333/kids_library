@@ -91,64 +91,67 @@ export default function BookList({
     }
   }, [user?.id, remoteSavedBookIds]);
 
-  // 로그인 유저의 찜 목록 로드 및 로그인 복귀 후 pendingAction 자동 처리
+  // 로그인 복귀 후 pendingAction 자동 처리 (일반 진입 시 saved-book-ids는 위 React Query 단일 호출만 사용)
   useEffect(() => {
     const userId = user?.id;
-    if (!userId) {
-      setSavedBookIds((prev) => (prev.size === 0 ? prev : new Set()));
+    if (!userId || !isLibrarySynced || typeof window === "undefined") {
       return;
     }
-    if (!isLibrarySynced) return;
+
+    const pendingAction = sessionStorage.getItem("pendingAction");
+    if (!pendingAction) return;
+
+    const isNewSignupModalOpening = sessionStorage.getItem("showSignupComplete") === "true";
+
+    if (pendingAction === "open_library_selector") {
+      sessionStorage.removeItem("pendingAction");
+      sessionStorage.removeItem("returnUrl");
+      // 신규 가입 모달이 동시에 뜨거나 이미 선호 도서관이 설정된 경우 중복 바텀시트 오픈 방지
+      const hasPreferredLibrary = Boolean(selectedLibrary || getStoredPreferredLibrary());
+      if (!isNewSignupModalOpening && !hasPreferredLibrary) {
+        setShouldAutoOpenLibrary(true);
+      }
+      return;
+    }
+
+    if (!pendingAction.startsWith("like_book_")) return;
+
+    const targetBookId = Number(pendingAction.replace("like_book_", ""));
+    sessionStorage.removeItem("pendingAction");
+    sessionStorage.removeItem("returnUrl");
+    if (!targetBookId) return;
 
     let isCancelled = false;
-    const initUserActions = async () => {
+    const handlePendingLike = async () => {
       try {
-        const ids = await getSavedBookIds(supabase, userId);
+        const ids = await queryClient.fetchQuery<number[]>({
+          queryKey: ['saved-book-ids', userId],
+          queryFn: () => getSavedBookIds(supabase, userId),
+          staleTime: 60 * 1000,
+        });
         if (isCancelled) return;
         const idSet = new Set<number>(ids);
 
-        if (typeof window !== "undefined") {
-          const pendingAction = sessionStorage.getItem("pendingAction");
-          const isNewSignupModalOpening = sessionStorage.getItem("showSignupComplete") === "true";
-
-          if (pendingAction === "open_library_selector") {
-            sessionStorage.removeItem("pendingAction");
-            sessionStorage.removeItem("returnUrl");
-            // 신규 가입 모달이 동시에 뜨거나 이미 선호 도서관이 설정된 경우 중복 바텀시트 오픈 방지
-            const hasPreferredLibrary = Boolean(selectedLibrary || getStoredPreferredLibrary());
-            if (!isNewSignupModalOpening && !hasPreferredLibrary) {
-              setShouldAutoOpenLibrary(true);
-            }
-          } else if (pendingAction && pendingAction.startsWith("like_book_")) {
-            const targetBookId = Number(pendingAction.replace("like_book_", ""));
-            sessionStorage.removeItem("pendingAction");
-            sessionStorage.removeItem("returnUrl");
-            if (targetBookId && !idSet.has(targetBookId)) {
-              try {
-                await saveBook(supabase, userId, targetBookId);
-                idSet.add(targetBookId);
-                queryClient.setQueryData<number[]>(['saved-book-ids', userId], Array.from(idSet));
-                queryClient.invalidateQueries({ queryKey: ['saved-books', userId] });
-              } catch (err) {
-                console.error("Failed auto save from list:", err);
-              }
-            }
-          }
+        if (!idSet.has(targetBookId)) {
+          await saveBook(supabase, userId, targetBookId);
+          idSet.add(targetBookId);
+          queryClient.setQueryData<number[]>(['saved-book-ids', userId], Array.from(idSet));
+          queryClient.invalidateQueries({ queryKey: ['saved-books', userId] });
         }
 
         if (!isCancelled) {
           setSavedBookIds(new Set(idSet));
         }
       } catch (err) {
-        console.error("Failed to fetch saved book ids:", err);
+        console.error("Failed auto save from list:", err);
       }
     };
 
-    initUserActions();
+    void handlePendingLike();
     return () => {
       isCancelled = true;
     };
-  }, [user?.id, isLibrarySynced, queryClient]);
+  }, [user?.id, isLibrarySynced, selectedLibrary, queryClient]);
 
   const handleToggleBookSave = useCallback(async (book: Book) => {
     if (!user) {

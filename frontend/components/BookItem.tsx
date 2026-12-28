@@ -87,7 +87,7 @@ export default function BookItem({ book, loanStatus, showLibraryInfo = false, pr
   return (
     <Link
       href={`/book/${book.id}`}
-      prefetch={true}
+      prefetch={false}
       className="flex flex-col bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden transition-all h-full group active:scale-[0.98]"
       onClick={() => sendGAEvent('click_book_item', { book_id: book.id, book_title: book.title })}
     >

@@ -74,7 +74,7 @@ interface LibraryContextType {
 export const LibraryContext = createContext<LibraryContextType | undefined>(undefined)
 
 export function LibraryProvider({ children }: { children: ReactNode }) {
-    const { user, isLoading: isAuthLoading } = useAuth()
+    const { user, isLoading: isAuthLoading, dbPreferredLibrary, memberProfileStatus } = useAuth()
     const [selectedLibrary, setSelectedLibraryState] = useState<LibraryName | null>(null)
     const [selectedLibraryCode, setSelectedLibraryCodeState] = useState<string | null>(null)
     const [isLibrarySynced, setIsLibrarySynced] = useState<boolean>(false)
@@ -93,6 +93,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
         const handleSignOut = () => {
             syncedUserIdRef.current = null
+            mutationSeqRef.current = 0
             setSelectedLibraryState(null)
             setSelectedLibraryCodeState(null)
         }
@@ -100,13 +101,14 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         return () => window.removeEventListener('checkjari:signout', handleSignOut)
     }, [])
 
-    // 로그인 세션 확정 시 DB members.preferred_library <-> localStorage 양방향 동기화
+    // 로그인 세션 확정 시 AuthContext가 함께 조회한 members.preferred_library <-> localStorage 양방향 동기화 (중복 members 조회 제거)
     useEffect(() => {
         if (isAuthLoading) return
 
         const userId = user?.id ?? null
         if (!userId) {
             syncedUserIdRef.current = null
+            mutationSeqRef.current = 0
             setIsLibrarySynced(true)
             return
         }
@@ -136,76 +138,65 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
             return
         }
 
+        if (memberProfileStatus === 'idle') {
+            setIsLibrarySynced(false)
+            return
+        }
+
+        if (memberProfileStatus === 'error') {
+            syncedUserIdRef.current = userId
+            setIsLibrarySynced(true)
+            return
+        }
+
+        // 동기화 전 사용자가 직접 도서관을 새로 선택한 경우 덮어쓰지 않음
+        if (mutationSeqRef.current > 0) {
+            syncedUserIdRef.current = userId
+            setIsLibrarySynced(true)
+            return
+        }
+
         let isCancelled = false
-        const seqAtStart = mutationSeqRef.current
-        setIsLibrarySynced(false)
+        const decision = resolveLibrarySyncDecision({
+            dbRaw: dbPreferredLibrary,
+            localName: getStoredPreferredLibrary(),
+            localCode: getStoredPreferredLibraryCode(),
+        })
 
-        const syncFromDb = async () => {
-            try {
-                const queryPromise = supabase
-                    .from('members')
-                    .select('preferred_library')
-                    .eq('id', userId)
-                    .maybeSingle()
-
-                const result = await Promise.race([
-                    queryPromise,
-                    new Promise<{ data: null; error: Error }>((resolve) =>
-                        setTimeout(() => resolve({ data: null, error: new Error('timeout') }), 3000)
-                    ),
-                ])
-
-                if (isCancelled) return
-
-                if (result.error) {
-                    console.warn('preferred_library fetch skipped:', result.error.message)
-                    return
-                }
-
-                // 조회 도중 사용자가 직접 도서관을 새로 선택한 경우 덮어쓰지 않음
-                if (mutationSeqRef.current !== seqAtStart) return
-
-                const dbRaw = (result.data as { preferred_library?: string | null } | null)?.preferred_library
-                const decision = resolveLibrarySyncDecision({
-                    dbRaw,
-                    localName: getStoredPreferredLibrary(),
-                    localCode: getStoredPreferredLibraryCode(),
-                })
-
-                if (decision.action === 'apply_db') {
-                    setSelectedLibraryState(decision.name)
-                    setSelectedLibraryCodeState(decision.code)
-                    syncLocalStorageLibrary(decision.name, decision.code)
-                } else if (decision.action === 'backfill_db') {
-                    setSelectedLibraryState(decision.name)
-                    setSelectedLibraryCodeState(decision.code)
-                    syncLocalStorageLibrary(decision.name, decision.code)
-                    if (decision.dbBackfillValue) {
+        if (decision.action === 'apply_db') {
+            setSelectedLibraryState(decision.name)
+            setSelectedLibraryCodeState(decision.code)
+            syncLocalStorageLibrary(decision.name, decision.code)
+        } else if (decision.action === 'backfill_db') {
+            setSelectedLibraryState(decision.name)
+            setSelectedLibraryCodeState(decision.code)
+            syncLocalStorageLibrary(decision.name, decision.code)
+            if (decision.dbBackfillValue) {
+                void (async () => {
+                    try {
                         const { error: backfillError } = await supabase
                             .from('members')
                             .update({ preferred_library: decision.dbBackfillValue })
                             .eq('id', userId)
-                        if (backfillError) {
+                        if (!isCancelled && backfillError) {
                             console.warn('preferred_library backfill failed:', backfillError.message)
                         }
+                    } catch (err) {
+                        if (!isCancelled) {
+                            console.warn('preferred_library backfill error:', err)
+                        }
                     }
-                }
-            } catch (err) {
-                console.warn('preferred_library sync error:', err)
-            } finally {
-                if (!isCancelled) {
-                    syncedUserIdRef.current = userId
-                    setIsLibrarySynced(true)
-                }
+                })()
             }
         }
 
-        void syncFromDb()
+        syncedUserIdRef.current = userId
+        setIsLibrarySynced(true)
 
         return () => {
             isCancelled = true
         }
-    }, [user?.id, isAuthLoading])
+    }, [user?.id, isAuthLoading, dbPreferredLibrary, memberProfileStatus])
 
     const setSelectedLibrary = (library: LibraryName, code?: string | null) => {
         mutationSeqRef.current += 1
