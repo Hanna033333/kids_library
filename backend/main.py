@@ -15,7 +15,11 @@ from api.auth import router as auth_router
 from api.wishlists import router as wishlists_router
 from api.threads import router as threads_router
 from api.reviews import router as reviews_router
-from api.reports import router as reports_router, weekly_report_scheduler
+from api.reports import (
+    router as reports_router,
+    weekly_report_scheduler,
+    daily_member_report_scheduler,
+)
 from api.libraries import router as libraries_router
 from core.config import SUPABASE_URL, SUPABASE_KEY
 from core.database import supabase
@@ -34,6 +38,7 @@ async def lifespan(app: FastAPI):
     scheduler_task = asyncio.create_task(weekly_threads_scheduler())
     listener_task = asyncio.create_task(telegram_feedback_listener())
     report_scheduler_task = asyncio.create_task(weekly_report_scheduler())
+    daily_member_report_task = asyncio.create_task(daily_member_report_scheduler())
     
     yield
     
@@ -41,8 +46,15 @@ async def lifespan(app: FastAPI):
     scheduler_task.cancel()
     listener_task.cancel()
     report_scheduler_task.cancel()
+    daily_member_report_task.cancel()
     try:
-        await asyncio.gather(scheduler_task, listener_task, report_scheduler_task, return_exceptions=True)
+        await asyncio.gather(
+            scheduler_task,
+            listener_task,
+            report_scheduler_task,
+            daily_member_report_task,
+            return_exceptions=True,
+        )
     except Exception as e:
         print(f"Error during background task cancellation: {e}")
 
