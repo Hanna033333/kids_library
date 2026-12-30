@@ -1,9 +1,13 @@
-# 칼데콧상 수상작 (2000-2026년)
+# 칼데콧상 수상작 (2000-2027년 예정)
 
 2000년 이후 칼데콧 메달(Caldecott Medal) 수상작 목록입니다. 국내 번역본이 있는 경우 해당 제목을 기재했습니다.
 
+> **2027년 수상작 발표 예정일**: **2027년 1월 26일 (KST)** (미국도서관협회 ALA Youth Media Awards)  
+> 발표 당일 오전 9시(KST)에 백엔드 리마인더 스케줄러(`backend/services/caldecott_reminder.py`)가 텔레그램(및 설정 시 Slack)으로 알림을 자동 발송합니다.
+
 | 연도 | 제목 (한글/원제) | 작가 (글/그림) |
 |------|------------------|----------------|
+| 2027 | *(2027-01-26 발표 예정 — 발표 후 추가)* | - |
 | 2026 | **Fireworks** (번역 미출간) | Cátia Chien (그림), Matthew Burgess (글) |
 | 2025 | **Chooch Helped** (번역 미출간) | Rebecca Lee Kunz (그림), Andrea L. Rogers (글) |
 | 2024 | **빅** (Big) | 바시티 해리슨 (Vashti Harrison) |
@@ -33,3 +37,29 @@
 | 2000 | **요셉의 작고 낡은 오버코트** (Joseph Had a Little Overcoat) | 심스 태백 (Simms Taback) |
 
 > 참고: 연도는 수상 연도 기준이며, 출판 연도는 보통 그 전해입니다.
+
+---
+
+## 2027 칼데콧 수상작 발표일(2027-01-26) 도서 추가 체크리스트
+
+발표 당일 아래 순서대로 진행하면 칼데콧 수상작 DB 등록과 SEO 메타데이터 반영을 5분 내에 마칠 수 있습니다.
+
+1. **ALA 공식 발표 확인**
+   - [ALA Caldecott Medal 공식 페이지](https://www.ala.org/alsc/awardsgrants/bookmedia/caldecott)에서 2027 메달 수상작(필요 시 아너상 포함)의 영문 원제, 작가(글/그림), 출판사, ISBN13을 확인합니다.
+2. **Supabase DB 등록 (`add_caldecott_winner.py`)**
+   - 먼저 `--dry-run`으로 알라딘 조회 결과(국내서 → 원서 폴백)와 표지 이미지(`cover500`) 유무를 검증합니다.
+   ```bash
+   python3 backend/scripts/add_caldecott_winner.py --isbn <ISBN13> --year 2027 --extra-tags "#테마1,#테마2" --dry-run
+   python3 backend/scripts/add_caldecott_winner.py --isbn <ISBN13> --year 2027 --extra-tags "#테마1,#테마2"
+   ```
+   - 알라딘에 아직 미등록된 원서라면 `--no-aladin` 옵션과 `--title`, `--author`, `--publisher`, `--image-url`을 함께 지정합니다.
+   - 홈/칼데콧 페이지 Visual First 정책상 유효한 표지 이미지(`image_url`, `noimg` 제외)가 있어야 화면에 노출됩니다.
+3. **프론트엔드 SEO 연도 문구 업데이트 (`2000-2026` → `2000-2027`)**
+   - `frontend/app/caldecott/page.tsx`
+   - `frontend/lib/caldecott-api.ts`
+   - `frontend/app/books/page.tsx`
+   - `frontend/app/collections/curation/[tag]/page.tsx`
+4. **수상작 목록 문서 반영**
+   - 이 문서(`docs/caldecott_winners.md`) 상단 표의 `2027` 행을 실제 수상작 제목·작가로 갱신합니다.
+5. **검증 및 배포**
+   - 프리뷰 브랜치에서 `/caldecott`, `/books?curation=caldecott`, 홈 칼데콧 섹션에 신규 수상작 카드와 표지가 정상 노출되는지 확인 후 배포합니다.

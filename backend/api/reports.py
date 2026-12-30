@@ -12,6 +12,11 @@ from services.weekly_report import (
     send_weekly_report_to_telegram,
     KST,
 )
+from services.caldecott_reminder import (
+    build_caldecott_reminder_preview,
+    send_caldecott_reminder,
+    caldecott_reminder_scheduler,
+)
 from services.telegram_notifier import send_telegram_message
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
@@ -40,6 +45,20 @@ async def trigger_weekly_report(token: str = Query(..., description="관리자 �
         "period": result["period"],
         "message_html": result["message_html"],
     }
+
+
+@router.get("/caldecott-reminder/preview")
+async def preview_caldecott_reminder(token: str = Query(..., description="관리자 인증 토큰")):
+    """알림 발송 없이 2027 칼데콧 발표일 리마인더 설정 및 메시지를 미리 확인합니다."""
+    _verify_admin_token(token)
+    return build_caldecott_reminder_preview()
+
+
+@router.post("/caldecott-reminder/send")
+async def trigger_caldecott_reminder(token: str = Query(..., description="관리자 인증 토큰")):
+    """2027 칼데콧 발표일 리마인더를 수동 테스트 발송합니다."""
+    _verify_admin_token(token)
+    return await send_caldecott_reminder()
 
 
 async def weekly_report_scheduler():
