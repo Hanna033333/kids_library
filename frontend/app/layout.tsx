@@ -4,6 +4,7 @@ import Script from "next/script";
 import { Providers } from "./providers";
 import HistoryTracker from "@/components/HistoryTracker";
 import SignupWelcomeModal from "@/components/SignupWelcomeModal";
+import { createDefaultOgImage, DEFAULT_OG_IMAGE_PATH } from "@/lib/constants/seo";
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -28,16 +29,15 @@ export const metadata: Metadata = {
     description: "우리 동네 도서관에 이 책이 있을까? 전국 도서관 대출 상태와 청구기호를 실시간으로 확인하고, 연령/정서별 엄선된 그림책 큐레이션을 만나보세요!",
     url: "https://checkjari.com",
     siteName: "책자리",
-    images: [
-      {
-        url: "/logo.png",
-        width: 512,
-        height: 512,
-        alt: "책자리 그림책 큐레이션"
-      }
-    ],
+    images: [createDefaultOgImage("책자리 그림책 큐레이션")],
     locale: "ko_KR",
     type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "주변 도서관 그림책 대출 + 연령별 큐레이션 | 책자리",
+    description: "우리 동네 도서관에 이 책이 있을까? 전국 도서관 대출 상태와 청구기호를 실시간으로 확인하고, 연령/정서별 엄선된 그림책 큐레이션을 만나보세요!",
+    images: [DEFAULT_OG_IMAGE_PATH],
   },
   robots: {
     index: true,

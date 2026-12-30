@@ -7,6 +7,7 @@ import { ALL_TAXONOMY, CurationTag } from '@/lib/constants/taxonomy'
 import weeklySchedule from '../shared/weekly_schedule.json'
 
 import { isSummerCurationActive, isWinterVacationCurationActive, isChristmasCurationActive, isNewYearCurationActive } from '@/lib/utils/curation-filter'
+import { createDefaultOgImage, DEFAULT_OG_IMAGE_PATH } from '@/lib/constants/seo'
 
 export const revalidate = 3600; // 1시간 주기 ISR 캐시 활성화
 
@@ -23,20 +24,14 @@ export const metadata: Metadata = {
     url: "https://checkjari.com",
     siteName: "책자리",
     locale: "ko_KR",
-    images: [
-      {
-        url: "/logo.png",
-        width: 1200,
-        height: 630,
-        alt: "책자리 로고",
-      },
-    ],
+    type: "website",
+    images: [createDefaultOgImage()],
   },
   twitter: {
     card: "summary_large_image",
     title: "내 주변 도서관 책 검색 & 그림책 대출 가능 여부 3초 조회 | 책자리",
     description: "도서관 가기 전 헛걸음 방지! 내 주변 도서관의 책 검색, 실시간 대출 가능 상태와 청구기호를 3초 만에 조회하세요. 연령 및 정서 발달에 딱 맞는 그림책 큐레이션도 제공합니다.",
-    images: ["/logo.png"],
+    images: [DEFAULT_OG_IMAGE_PATH],
   },
   robots: {
     index: true,
@@ -140,8 +135,8 @@ export default async function HomePage() {
         logo: {
           '@type': 'ImageObject',
           url: 'https://checkjari.com/logo.png',
-          width: 512,
-          height: 512,
+          width: 322,
+          height: 135,
         },
         sameAs: [
           'https://www.threads.net/@checkjari',

@@ -1,12 +1,29 @@
 import { MetadataRoute } from 'next'
 import { createClient } from '@/lib/supabase'
 import { VALID_TAXONOMY } from '@/lib/constants/taxonomy'
+import { SITE_URL } from '@/lib/constants/seo'
+
+// 별도 정식 랜딩 경로(/caldecott, /collections/research-council)를 가진 슬러그는
+// /collections/curation/{slug} 경로로 중복 노출되지 않도록 제외
+const DEDICATED_ROUTE_SLUGS = new Set(['caldecott', 'research-council'])
+
+function dedupeSitemapEntries(entries: MetadataRoute.Sitemap): MetadataRoute.Sitemap {
+    const seen = new Set<string>()
+    const deduped: MetadataRoute.Sitemap = []
+    for (const entry of entries) {
+        if (seen.has(entry.url)) continue
+        seen.add(entry.url)
+        deduped.push(entry)
+    }
+    return deduped
+}
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     const supabase = createClient()
 
     // Supabase 기본 1,000건 제한을 우회하여 실제 소장 도서 전체를 페이지네이션 조회
     const books: { id: number; updated_at: string | null }[] = []
+    const seenBookIds = new Set<number>()
     const PAGE_SIZE = 1000
     let from = 0
 
@@ -19,38 +36,42 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
             .range(from, from + PAGE_SIZE - 1)
 
         if (error || !data || data.length === 0) break
-        books.push(...data)
+        for (const row of data) {
+            if (seenBookIds.has(row.id)) continue
+            seenBookIds.add(row.id)
+            books.push(row)
+        }
         if (data.length < PAGE_SIZE) break
         from += PAGE_SIZE
     }
 
-    const baseUrl = 'https://checkjari.com'
+    const now = new Date()
 
     const routes: MetadataRoute.Sitemap = [
-        { url: baseUrl, lastModified: new Date(), changeFrequency: 'daily', priority: 1 },
-        { url: `${baseUrl}/collections`, lastModified: new Date(), changeFrequency: 'daily', priority: 0.95 },
-        // { url: `${baseUrl}/books?curation=winter-vacation`, lastModified: new Date(), changeFrequency: 'weekly', priority: 0.9 },
-        { url: `${baseUrl}/collections/age/0-3`, lastModified: new Date(), changeFrequency: 'weekly', priority: 0.9 },
-        { url: `${baseUrl}/collections/age/4-7`, lastModified: new Date(), changeFrequency: 'weekly', priority: 0.9 },
-        { url: `${baseUrl}/collections/age/8-12`, lastModified: new Date(), changeFrequency: 'weekly', priority: 0.9 },
-        { url: `${baseUrl}/collections/age/teen`, lastModified: new Date(), changeFrequency: 'weekly', priority: 0.9 },
-        { url: `${baseUrl}/collections/research-council`, lastModified: new Date(), changeFrequency: 'weekly', priority: 0.9 },
-        { url: `${baseUrl}/caldecott`, lastModified: new Date(), changeFrequency: 'weekly', priority: 0.9 }
+        { url: SITE_URL, lastModified: now, changeFrequency: 'daily', priority: 1 },
+        { url: `${SITE_URL}/collections`, lastModified: now, changeFrequency: 'daily', priority: 0.95 },
+        { url: `${SITE_URL}/intro`, lastModified: now, changeFrequency: 'monthly', priority: 0.8 },
+        { url: `${SITE_URL}/collections/age/0-3`, lastModified: now, changeFrequency: 'weekly', priority: 0.9 },
+        { url: `${SITE_URL}/collections/age/4-7`, lastModified: now, changeFrequency: 'weekly', priority: 0.9 },
+        { url: `${SITE_URL}/collections/age/8-12`, lastModified: now, changeFrequency: 'weekly', priority: 0.9 },
+        { url: `${SITE_URL}/collections/age/teen`, lastModified: now, changeFrequency: 'weekly', priority: 0.9 },
+        { url: `${SITE_URL}/collections/research-council`, lastModified: now, changeFrequency: 'weekly', priority: 0.9 },
+        { url: `${SITE_URL}/caldecott`, lastModified: now, changeFrequency: 'weekly', priority: 0.9 },
     ]
 
-    // AI curation tags & special curations (중복 슬러그 제거)
+    // AI 큐레이션 및 특수 큐레이션 (VALID_TAXONOMY에 winter-vacation/summer-vacation/textbook 포함,
+    // 별도 정식 경로 보유 슬러그 제외 및 중복 제거)
     const curationSlugs = Array.from(
-        new Set([
-            ...VALID_TAXONOMY.map((item) => item.slug),
-            'winter-vacation',
-            'summer-vacation',
-            'textbook',
-        ])
+        new Set(
+            VALID_TAXONOMY.map((item) => item.slug).filter(
+                (slug) => Boolean(slug) && !DEDICATED_ROUTE_SLUGS.has(slug)
+            )
+        )
     )
     curationSlugs.forEach((slug) => {
         routes.push({
-            url: `${baseUrl}/collections/curation/${encodeURIComponent(slug)}`,
-            lastModified: new Date(),
+            url: `${SITE_URL}/collections/curation/${encodeURIComponent(slug)}`,
+            lastModified: now,
             changeFrequency: 'weekly',
             priority: 0.9,
         })
@@ -60,24 +81,22 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     const textbookGrades = ['초등1학년', '초등2학년', '초등3학년', '초등4학년', '초등5학년', '초등6학년']
     textbookGrades.forEach((grade) => {
         routes.push({
-            url: `${baseUrl}/books?curation=textbook&amp;tag=${encodeURIComponent(grade)}`,
-            lastModified: new Date(),
+            url: `${SITE_URL}/books?curation=textbook&amp;tag=${encodeURIComponent(grade)}`,
+            lastModified: now,
             changeFrequency: 'weekly',
             priority: 0.88,
         })
     })
 
     // Book detail pages
-    if (books) {
-        books.forEach((book) => {
-            routes.push({
-                url: `${baseUrl}/book/${book.id}`,
-                lastModified: book.updated_at ? new Date(book.updated_at) : new Date(),
-                changeFrequency: 'weekly',
-                priority: 0.8,
-            })
+    books.forEach((book) => {
+        routes.push({
+            url: `${SITE_URL}/book/${book.id}`,
+            lastModified: book.updated_at ? new Date(book.updated_at) : now,
+            changeFrequency: 'weekly',
+            priority: 0.8,
         })
-    }
+    })
 
-    return routes
+    return dedupeSitemapEntries(routes)
 }

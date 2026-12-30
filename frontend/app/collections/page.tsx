@@ -1,6 +1,7 @@
 import { Metadata } from 'next';
 import CollectionsPageClient from './CollectionsPageClient';
 import { VALID_TAXONOMY } from '@/lib/constants/taxonomy';
+import { createDefaultOgImage, DEFAULT_OG_IMAGE_PATH } from '@/lib/constants/seo';
 
 export const revalidate = 86400;
 
@@ -31,21 +32,14 @@ export const metadata: Metadata = {
     siteName: '책자리',
     locale: 'ko_KR',
     type: 'website',
-    images: [
-      {
-        url: '/logo.png',
-        width: 1200,
-        height: 630,
-        alt: '50+ 전문 테마 큐레이션 - 책자리',
-      },
-    ],
+    images: [createDefaultOgImage('50+ 전문 테마 큐레이션 - 책자리')],
   },
   twitter: {
     card: 'summary_large_image',
     title: '50+ 전문 테마 큐레이션 | 우리 아이 상황별 맞춤 그림책 처방전 - 책자리',
     description:
       '아이의 연령과 정서적 상황에 꼭 맞는 50여 가지 엄선된 그림책 큐레이션 테마 모음집입니다.',
-    images: ['/logo.png'],
+    images: [DEFAULT_OG_IMAGE_PATH],
   },
   robots: {
     index: true,

@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation'
 import { Suspense } from 'react'
 import { PageLoader } from '@/components/ui/PageLoader'
 import AgeCollectionClient from './AgeCollectionClient'
+import { createDefaultOgImage, DEFAULT_OG_IMAGE_PATH } from '@/lib/constants/seo'
 
 interface Props {
     params: Promise<{ age: string }>
@@ -61,13 +62,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
             siteName: "책자리",
             locale: "ko_KR",
             type: "website",
-            images: [{ url: "/logo.png", width: 1200, height: 630, alt: `${age}세 추천 도서 - 책자리` }]
+            images: [createDefaultOgImage(`${ageDisplayNames[age] ?? age} 추천 도서 - 책자리`)]
         },
         twitter: {
             card: "summary_large_image",
             title: meta.title,
             description: meta.description,
-            images: ["/logo.png"]
+            images: [DEFAULT_OG_IMAGE_PATH]
         },
         robots: { index: true, follow: true, googleBot: { index: true, follow: true } }
     }

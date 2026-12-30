@@ -1,6 +1,7 @@
 import BooksPageClient from "@/components/BooksPageClient";
 import { Metadata } from 'next'
 import { VALID_TAXONOMY, VALID_AI_TAGS } from '@/lib/constants/taxonomy'
+import { createDefaultOgImage, DEFAULT_OG_IMAGE_PATH } from '@/lib/constants/seo'
 import { Suspense } from 'react'
 import { PageLoader } from '@/components/ui/PageLoader'
 
@@ -125,20 +126,13 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
             siteName: '책자리',
             locale: 'ko_KR',
             url: `https://checkjari.com${canonicalUrl}`,
-            images: [
-                {
-                    url: '/logo.png',
-                    width: 512,
-                    height: 512,
-                    alt: fullTitle
-                }
-            ]
+            images: [createDefaultOgImage(fullTitle)]
         },
         twitter: {
             card: 'summary_large_image',
             title: fullTitle,
             description,
-            images: ['/logo.png']
+            images: [DEFAULT_OG_IMAGE_PATH]
         },
         robots: {
             index: shouldIndex,

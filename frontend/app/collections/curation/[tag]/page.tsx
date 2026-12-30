@@ -1,6 +1,7 @@
 import BooksPageClient from "@/components/BooksPageClient";
 import { Metadata } from 'next'
 import { VALID_TAXONOMY, VALID_AI_TAGS } from '@/lib/constants/taxonomy'
+import { createDefaultOgImage, DEFAULT_OG_IMAGE_PATH } from '@/lib/constants/seo'
 import { createClient } from '@/lib/supabase'
 import { getBooksFromServer } from '@/lib/books-api-server'
 import { getAvailableAgesForCuration } from '@/lib/home-api'
@@ -68,6 +69,18 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
     const fullTitle = `${title} | 책자리`
     const targetSlug = matchedTaxonomy ? matchedTaxonomy.slug : curation;
+    let canonicalPath = `/collections/curation/${encodeURIComponent(targetSlug)}`
+    if (curationTag === 'caldecott') {
+        canonicalPath = '/caldecott'
+    } else if (curationTag === 'research-council' || curationTag === '어린이도서연구회') {
+        canonicalPath = '/collections/research-council'
+    } else if (curationTag === 'winter-vacation' || curationTag === '겨울방학' || curationTag === '겨울방학2026') {
+        canonicalPath = '/collections/curation/winter-vacation'
+    } else if (curationTag === 'summer-vacation' || curationTag === '여름방학' || curationTag === '여름방학2026') {
+        canonicalPath = '/collections/curation/summer-vacation'
+    } else if (curationTag === 'textbook' || curationTag === '교과서수록') {
+        canonicalPath = '/collections/curation/textbook'
+    }
 
     return {
         metadataBase: new URL('https://checkjari.com'),
@@ -76,7 +89,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
         keywords,
         authors: [{ name: '책자리' }],
         alternates: {
-            canonical: `/collections/curation/${encodeURIComponent(targetSlug)}`
+            canonical: canonicalPath
         },
         openGraph: {
             title: fullTitle,
@@ -84,21 +97,14 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
             type: 'website',
             siteName: '책자리',
             locale: 'ko_KR',
-            url: `https://checkjari.com/collections/curation/${encodeURIComponent(targetSlug)}`,
-            images: [
-                {
-                    url: '/logo.png',
-                    width: 1200,
-                    height: 630,
-                    alt: fullTitle
-                }
-            ]
+            url: `https://checkjari.com${canonicalPath}`,
+            images: [createDefaultOgImage(fullTitle)]
         },
         twitter: {
             card: 'summary_large_image',
             title: fullTitle,
             description,
-            images: ['/logo.png']
+            images: [DEFAULT_OG_IMAGE_PATH]
         },
         robots: {
             index: true,

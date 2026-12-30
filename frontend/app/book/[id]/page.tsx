@@ -8,6 +8,7 @@ import { getBooksByTag, getBooksByTopicTag, getTextbookBooks, getWinterBooks, ge
 import { getAgeGroupKey } from '@/lib/utils/age'
 import { getPrimaryCurationTag, getTopicCurationTag, extractGradeTag, isSpecialTag } from '@/lib/utils/curation-filter'
 import { parseBookIdParam } from '@/lib/utils/share'
+import { createDefaultOgImage, DEFAULT_OG_IMAGE_PATH } from '@/lib/constants/seo'
 
 interface Props {
     params: Promise<{ id: string }>
@@ -131,14 +132,14 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
                 siteName: '책자리',
                 locale: 'ko_KR',
                 url: `https://checkjari.com/book/${numericId}`,
-                images: book.image_url ? [getHighResImageUrl(book.image_url)] : ['/logo.png'],
+                images: book.image_url ? [getHighResImageUrl(book.image_url)] : [createDefaultOgImage(fullTitle)],
                 type: 'article',
             },
             twitter: {
                 card: 'summary_large_image',
                 title: fullTitle,
                 description,
-                images: book.image_url ? [getHighResImageUrl(book.image_url)] : ['/logo.png'],
+                images: book.image_url ? [getHighResImageUrl(book.image_url)] : [DEFAULT_OG_IMAGE_PATH],
             },
             robots: {
                 index: true,

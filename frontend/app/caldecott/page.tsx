@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase'
 import PageHeader from '@/components/PageHeader'
 import CaldecottClient from './CaldecottClient'
 import { getHighResImageUrl } from '@/lib/utils/image'
+import { createDefaultOgImage, DEFAULT_OG_IMAGE_PATH } from '@/lib/constants/seo'
 
 export const revalidate = 86400
 
@@ -17,20 +18,16 @@ export const metadata: Metadata = {
         title: "칼데콧 수상작 (2000-2026) - 책자리",
         description: "2000년부터 2026년까지 칼데콧 메달을 수상한 세계 최고의 어린이 그림책 목록입니다.",
         url: "https://checkjari.com/caldecott",
-        images: [
-            {
-                url: "/logo.png",
-                width: 1200,
-                height: 630,
-                alt: "책자리 - 칼데콧 수상작",
-            },
-        ],
+        siteName: "책자리",
+        locale: "ko_KR",
+        type: "website",
+        images: [createDefaultOgImage("책자리 - 칼데콧 수상작")],
     },
     twitter: {
         card: "summary_large_image",
         title: "칼데콧 수상작 (2000-2026) - 책자리",
         description: "2000년부터 2026년까지 칼데콧 메달을 수상한 세계 최고의 어린이 그림책 목록입니다.",
-        images: ["/logo.png"],
+        images: [DEFAULT_OG_IMAGE_PATH],
     },
 };
 
