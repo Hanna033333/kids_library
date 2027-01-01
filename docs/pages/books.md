@@ -27,8 +27,9 @@
 - **통합 필터 모달 (`IntegratedFilterModal`)**: 연령/학년 선택 + 정렬(`청구기호순` / `제목순`) + 초기화/적용 버튼
 
 ### 1-2. 큐레이션 테마 허브 (`/collections`)
-- **렌더링**: ISR (`revalidate = 3600`)
-- **UI**: `PageHeader("큐레이션 테마")` → 스티키 상황 처방 탭 바(`SITUATION_PRESCRIPTIONS`) → 선택 처방 요약 배너 → 2~3열 매거진 포스터 카드 그리드(클릭 시 `/collections/curation/{slug}`) → `Footer`
+- **렌더링**: ISR (`revalidate = 86400`), `Suspense` 경계 + 클라이언트 `CollectionsPageClient`
+- **지원 URL 쿼리**: `tab` (`SITUATION_PRESCRIPTIONS`의 영문 ID 예: `sleep`, `social`, `curated_hall` 및 한글 탭명/태그 자동 매핑, `'전체'` 선택 시 `tab` 파라미터 제거)
+- **UI**: `PageHeader("큐레이션 테마")` → 스티키 상황 처방 탭 바(`SITUATION_PRESCRIPTIONS`, 탭 클릭 시 `router.replace`로 URL `?tab=` 동기화 및 모바일 선택 칩 중앙 자동 스크롤) → 선택 처방 요약 배너 → 2~3열 매거진 포스터 카드 그리드(클릭 시 `/collections/curation/{slug}`) → `Footer`
 
 ### 1-3. 큐레이션 SEO 랜딩 (`/collections/curation/[tag]`)
 - **렌더링**: SSG + ISR (`revalidate = 86400`), 전체 `VALID_TAXONOMY` + 특수 큐레이션 6종 정적 생성

@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation'
 import { NextRequest } from 'next/server'
 import { ALL_TAXONOMY } from '@/lib/constants/taxonomy'
+import { UNIFIED_TAXONOMY } from '@/lib/constants/curation-categories'
 
 export function GET(
     request: NextRequest,
@@ -18,10 +19,14 @@ export function GET(
         redirect(destination);
     }
     
-    // ALL_TAXONOMY에서 tag(한글) 또는 slug(영어)와 매칭되는 항목 찾기
-    const matched = ALL_TAXONOMY.find(
-        item => item.tag === decodedTag || item.slug === decodedTag
-    )
+    // UNIFIED_TAXONOMY(특수 큐레이션 포함) 및 ALL_TAXONOMY에서 tag(한글) 또는 slug(영어)와 매칭되는 항목 찾기
+    const matched =
+        UNIFIED_TAXONOMY.find(
+            item => item.tag === decodedTag || item.slug === decodedTag
+        ) ||
+        ALL_TAXONOMY.find(
+            item => item.tag === decodedTag || item.slug === decodedTag
+        )
     
     // 매칭되는 항목이 있으면 영어 slug를 사용하고, 없으면 그대로 사용
     const targetSlug = matched ? matched.slug : decodedTag

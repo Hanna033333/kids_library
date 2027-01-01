@@ -1,8 +1,9 @@
 'use client'
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
+import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import { BookOpen } from 'lucide-react';
 import PageHeader from '@/components/PageHeader';
 import Footer from '@/components/Footer';
@@ -12,6 +13,8 @@ import {
   SITUATION_PRESCRIPTIONS,
   SituationPrescription,
   findCurationByTag,
+  resolveSituationTabId,
+  buildCollectionsTabUrl,
 } from '@/lib/constants/curation-categories';
 import { CURATION_THEME_SAMPLES } from '@/lib/constants/curation-samples';
 import { CURATION_DOMINANT_COLORS } from '@/lib/constants/curation-colors';
@@ -28,7 +31,32 @@ function cleanTitle(title: string): string {
 }
 
 export default function CollectionsPageClient() {
-  const [selectedSituation, setSelectedSituation] = useState<string>('all');
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+
+  const routeTab = resolveSituationTabId(searchParams.get('tab'));
+  const [selectedSituation, setSelectedSituation] = useState<string>(routeTab);
+  const chipRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const hasScrolledInitialRef = useRef(false);
+
+  // URL 쿼리(?tab=...) 변경 시 선택 상태 동기화 (공유 링크 진입, 브라우저 뒤로가기/앞으로가기 대응)
+  useEffect(() => {
+    setSelectedSituation(routeTab);
+  }, [routeTab]);
+
+  // 모바일 가로 스크롤 탭 바에서 선택된 탭 칩이 화면 안에 보이도록 자동 스크롤
+  useEffect(() => {
+    const activeChip = chipRefs.current[selectedSituation];
+    if (!activeChip) return;
+
+    const behavior: ScrollBehavior = hasScrolledInitialRef.current ? 'smooth' : 'auto';
+    hasScrolledInitialRef.current = true;
+
+    if (selectedSituation !== 'all' || behavior === 'smooth') {
+      activeChip.scrollIntoView({ behavior, inline: 'center', block: 'nearest' });
+    }
+  }, [selectedSituation]);
 
   const currentPrescription = useMemo(() => {
     return (
@@ -87,6 +115,12 @@ export default function CollectionsPageClient() {
 
   const handleSituationSelect = (prescription: SituationPrescription) => {
     setSelectedSituation(prescription.id);
+    const nextUrl = buildCollectionsTabUrl(
+      pathname || '/collections',
+      searchParams.toString(),
+      prescription.id
+    );
+    router.replace(nextUrl, { scroll: false });
     sendGAEvent('click_curation_situation_tab', { situation_id: prescription.id });
   };
 
@@ -114,6 +148,9 @@ export default function CollectionsPageClient() {
                 return (
                   <button
                     key={prescription.id}
+                    ref={(el) => {
+                      chipRefs.current[prescription.id] = el;
+                    }}
                     onClick={() => handleSituationSelect(prescription)}
                     className={`shrink-0 px-4 py-2 rounded-full text-[14px] transition-all cursor-pointer outline-none focus:outline-none active:scale-95 ${
                       isSelected
@@ -151,7 +188,7 @@ export default function CollectionsPageClient() {
                 해당 주제에 매칭된 큐레이션이 없습니다.
               </p>
               <button
-                onClick={() => setSelectedSituation('all')}
+                onClick={() => handleSituationSelect(SITUATION_PRESCRIPTIONS[0])}
                 className="mt-4 px-4 py-2 bg-gray-100 active:bg-gray-200 text-gray-700 font-bold rounded-xl text-xs sm:text-sm transition-colors"
               >
                 전체 큐레이션 보기

@@ -1,4 +1,6 @@
 import { Metadata } from 'next';
+import { Suspense } from 'react';
+import { PageLoader } from '@/components/ui/PageLoader';
 import CollectionsPageClient from './CollectionsPageClient';
 import { VALID_TAXONOMY } from '@/lib/constants/taxonomy';
 
@@ -86,7 +88,9 @@ export default function CollectionsPage() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
-      <CollectionsPageClient />
+      <Suspense fallback={<PageLoader />}>
+        <CollectionsPageClient />
+      </Suspense>
     </>
   );
 }

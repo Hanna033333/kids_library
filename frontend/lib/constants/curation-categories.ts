@@ -476,3 +476,57 @@ export function findCurationByTag(rawTag: string): UnifiedCurationItem | undefin
   );
 }
 
+/**
+ * `/collections?tab=...` 쿼리 파라미터 값을 유효한 SITUATION_PRESCRIPTIONS.id로 정규화한다.
+ * - 영문 ID (대소문자/하이픈 허용: sleep, curated_hall, curated-hall 등)
+ * - 한글 탭명 (예: 잠자리·수면, 친구·사회성)
+ * - 탭에 속한 큐레이션 태그/동의어 (예: 잠자리, 칼데콧, 친구관계)
+ * - 유효하지 않거나 비어 있으면 'all' 반환
+ */
+export function resolveSituationTabId(rawTab?: string | null): string {
+  if (!rawTab) return 'all';
+  const cleaned = rawTab.replace(/^#/, '').trim();
+  if (!cleaned) return 'all';
+
+  const normalizedId = cleaned.toLowerCase().replace(/-/g, '_');
+
+  // 1. 영문 ID 정확 일치
+  const byId = SITUATION_PRESCRIPTIONS.find((p) => p.id.toLowerCase() === normalizedId);
+  if (byId) return byId.id;
+
+  // 2. 탭 이름 정확 일치
+  const byName = SITUATION_PRESCRIPTIONS.find((p) => p.name === cleaned);
+  if (byName) return byName.id;
+
+  // 3. 포함된 태그 또는 동의어 일치
+  const normalizedTag = TAG_SYNONYMS[cleaned] || cleaned;
+  const byTag = SITUATION_PRESCRIPTIONS.find(
+    (p) => p.id !== 'all' && (p.tags.includes(normalizedTag) || p.tags.includes(cleaned))
+  );
+  if (byTag) return byTag.id;
+
+  return 'all';
+}
+
+/**
+ * 기존 쿼리 파라미터(예: utm_*)를 유지하면서 `/collections` 탭 쿼리를 반영한 URL을 생성한다.
+ * `'all'` 선택 시 `tab` 파라미터를 제거해 깔끔한 `/collections` 경로를 유지한다.
+ */
+export function buildCollectionsTabUrl(
+  pathname: string,
+  currentSearch: string,
+  tabId: string
+): string {
+  const nextParams = new URLSearchParams(currentSearch);
+  const resolvedId = resolveSituationTabId(tabId);
+
+  if (resolvedId !== 'all') {
+    nextParams.set('tab', resolvedId);
+  } else {
+    nextParams.delete('tab');
+  }
+
+  const nextQuery = nextParams.toString();
+  return nextQuery ? `${pathname}?${nextQuery}` : pathname;
+}
+
