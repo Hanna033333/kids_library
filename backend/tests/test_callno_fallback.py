@@ -20,8 +20,10 @@ from services.web_callno_fallback import (
 @pytest.fixture(autouse=True)
 def _clear_caches():
     loan_status.CALLNO_CACHE.clear()
+    loan_status.LOAN_CACHE.clear()
     yield
     loan_status.CALLNO_CACHE.clear()
+    loan_status.LOAN_CACHE.clear()
 
 
 def test_clean_and_validate_callno():
@@ -189,3 +191,89 @@ def test_fetch_callno_on_demand_empty_result_uses_short_30m_ttl(monkeypatch):
     with patch("aiohttp.ClientSession", return_value=_FakeSession(ok_resp)):
         res_retry = asyncio.run(loan_status.fetch_callno_on_demand("9788907916150", "999999"))
         assert res_retry == "유 813.8-ㅎ531여"
+
+
+def test_normalize_isbn13_validates_strict_13_digits():
+    assert loan_status.normalize_isbn13("9788949110851") == "9788949110851"
+    assert loan_status.normalize_isbn13(" 978-89-491-1085-1 ") == "9788949110851"
+    # 10자리 구 ISBN / 알라딘 세트 코드(K...) / 빈 값은 None
+    assert loan_status.normalize_isbn13("6000350862") is None
+    assert loan_status.normalize_isbn13("K962137065") is None
+    assert loan_status.normalize_isbn13("") is None
+    assert loan_status.normalize_isbn13(None) is None
+
+
+def test_fetch_loan_status_skips_invalid_isbn_without_api_call_or_alert(monkeypatch):
+    monkeypatch.setattr(loan_status, "DATA4LIBRARY_KEY", "dummy-key")
+    session = _FakeSession(_FakeResp(200, {}))
+    session.get = AsyncMock(side_effect=AssertionError("Invalid ISBN should not call API"))
+
+    with patch.object(loan_status, "report_external_api_failure", new=AsyncMock()) as mock_fail:
+        res_10 = asyncio.run(loan_status.fetch_loan_status_single(session, "6000350862", "141231"))
+        res_set = asyncio.run(loan_status.fetch_loan_status_single(session, "K962137065", "141231"))
+        assert res_10["status"] == "미소장"
+        assert res_set["status"] == "미소장"
+        mock_fail.assert_not_called()
+
+    # On-demand 청구기호 조회도 비정상 ISBN은 즉시 None 반환
+    with patch("aiohttp.ClientSession", side_effect=AssertionError("Invalid ISBN should not call itemSrch")):
+        assert asyncio.run(loan_status.fetch_callno_on_demand("K962137065", "141231")) is None
+
+
+def test_fetch_loan_status_ignores_isbn_length_err_for_outage_alert(monkeypatch):
+    monkeypatch.setattr(loan_status, "DATA4LIBRARY_KEY", "dummy-key")
+    isbn_err_resp = _FakeResp(
+        200,
+        {"response": {"errCode": "isbnLengthErr", "error": "ISBN을 확인해 주시기 바랍니다."}},
+    )
+    quota_err_resp = _FakeResp(
+        200,
+        {"response": {"errCode": "outOflimit", "error": "한도 초과"}},
+    )
+
+    with patch.object(loan_status, "report_external_api_failure", new=AsyncMock()) as mock_fail:
+        res = asyncio.run(
+            loan_status.fetch_loan_status_single(_FakeSession(isbn_err_resp), "9788949110851", "141231")
+        )
+        assert res["status"] == "미소장"
+        assert "141231:9788949110851" in loan_status.LOAN_CACHE
+        mock_fail.assert_not_called()
+
+    # 반면 outOflimit 같은 실제 외부 API 오류는 계속 장애 감지 대상이어야 함
+    loan_status.LOAN_CACHE.clear()
+    with patch.object(loan_status, "report_external_api_failure", new=AsyncMock()) as mock_fail:
+        async def _run():
+            res_quota = await loan_status.fetch_loan_status_single(
+                _FakeSession(quota_err_resp), "9788949110851", "141231"
+            )
+            await asyncio.sleep(0)
+            return res_quota
+
+        res_quota = asyncio.run(_run())
+        assert res_quota["status"] == "확인중"
+        assert "141231:9788949110851" not in loan_status.LOAN_CACHE
+        mock_fail.assert_called_once_with("data4library", "outOflimit")
+
+
+def test_fetch_loan_status_batch_filters_non_isbn13_and_queries_valid_only(monkeypatch):
+    monkeypatch.setattr(loan_status, "DATA4LIBRARY_KEY", "dummy-key")
+    called_isbns = []
+
+    async def _fake_single(session, isbn, lib_code):
+        called_isbns.append(isbn)
+        return {"available": True, "status": "대출가능", "updated_at": "2027-01-02T00:00:00"}
+
+    books = [
+        {"id": 1, "isbn": "978-89-491-1085-1"},
+        {"id": 8745, "isbn": "6000350862"},
+        {"id": 11598, "isbn": "K962137065"},
+        {"id": 2, "isbn": None},
+    ]
+    with patch.object(loan_status, "fetch_loan_status_single", side_effect=_fake_single):
+        res = asyncio.run(loan_status.fetch_loan_status_batch(books, lib_code="141231"))
+
+    assert called_isbns == ["9788949110851"]
+    assert res[1]["status"] == "대출가능"
+    assert res[8745]["status"] == "미소장"
+    assert res[11598]["status"] == "미소장"
+    assert res[2]["status"] == "미소장"

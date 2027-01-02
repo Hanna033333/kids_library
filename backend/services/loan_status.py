@@ -32,6 +32,26 @@ CALLNO_CACHE: Dict[str, tuple[Optional[str], datetime]] = {}
 CALLNO_CACHE_TTL = timedelta(hours=24)
 CALLNO_EMPTY_CACHE_TTL = timedelta(minutes=30)
 
+# ISBN-13 검증 정규식 (하이픈/공백 제거 후 숫자 13자리)
+_ISBN13_RE = re.compile(r"^\d{13}$")
+
+# 정보나루 입력값 오류 코드 (외부 API 장애가 아니므로 장애 알림 대상에서 제외)
+_DATA4LIBRARY_INPUT_ERR_CODES = frozenset({
+    "isbnLengthErr",
+    "isbnErr",
+})
+
+
+def normalize_isbn13(isbn: Optional[str]) -> Optional[str]:
+    """정보나루 API용 ISBN-13 정규화 및 검증 (하이픈/공백 제거 후 숫자 13자리만 허용)."""
+    if not isbn:
+        return None
+    cleaned = re.sub(r"[-\s]", "", str(isbn))
+    if _ISBN13_RE.fullmatch(cleaned):
+        return cleaned
+    return None
+
+
 # 도서관 코드 매핑 (전국 대표 도서관 - ㄱㄴㄷ 순)
 LIBRARY_CODE_MAP = {
     "광주광역시립무등도서관": "124003",
@@ -128,10 +148,11 @@ async def fetch_callno_on_demand(
     - 정상 조회 후 미제공(None) 시 30분 단기 캐싱
     - 일시적 API 오류/한도초과(errCode) 발생 시에는 None을 캐싱하지 않아 즉시 복구 보장
     """
-    if not isbn or not lib_code:
+    clean_isbn = normalize_isbn13(isbn)
+    if not clean_isbn or not lib_code:
         return None
 
-    cache_key = f"{lib_code}:{isbn}"
+    cache_key = f"{lib_code}:{clean_isbn}"
     if cache_key in CALLNO_CACHE:
         cached_val, ts = CALLNO_CACHE[cache_key]
         if datetime.now() - ts < _ttl_for_callno(cached_val):
@@ -146,7 +167,7 @@ async def fetch_callno_on_demand(
             "authKey": DATA4LIBRARY_KEY,
             "libCode": lib_code,
             "type": "ALL",
-            "isbn13": isbn,
+            "isbn13": clean_isbn,
             "format": "json",
         }
         try:
@@ -160,7 +181,7 @@ async def fetch_callno_on_demand(
                         response_body = data.get("response", {})
                         if response_body.get("errCode") or response_body.get("error"):
                             logger.warning(
-                                f"Data4Library itemSrch error ({lib_code}, {isbn}): {response_body}"
+                                f"Data4Library itemSrch error ({lib_code}, {clean_isbn}): {response_body}"
                             )
                             had_api_error = True
                         else:
@@ -222,7 +243,7 @@ async def fetch_callno_on_demand(
                                     candidates.sort(reverse=True)
                                     callno_result = candidates[0][2]
         except Exception as e:
-            logger.debug(f"On-demand itemSrch failed ({lib_code}, {isbn}): {e}")
+            logger.debug(f"On-demand itemSrch failed ({lib_code}, {clean_isbn}): {e}")
             had_api_error = True
     else:
         had_api_error = True
@@ -232,7 +253,7 @@ async def fetch_callno_on_demand(
         from services.web_callno_fallback import fetch_callno_from_library_web
 
         callno_result = await fetch_callno_from_library_web(
-            isbn=isbn,
+            isbn=clean_isbn,
             library_homepage=library_homepage,
             title=title,
             library_name=library_name,
@@ -261,8 +282,17 @@ async def fetch_loan_status_single(
     Returns:
         대출 정보 딕셔너리
     """
+    # ISBN-13 형식(숫자 13자리) 사전 검증 — 10자리/세트 코드 등 비정상 ISBN은 API 호출 없이 미소장 처리
+    clean_isbn = normalize_isbn13(isbn)
+    if not clean_isbn:
+        return {
+            "available": None,
+            "status": "미소장",
+            "updated_at": datetime.now().isoformat()
+        }
+
     # 캐시 확인
-    cached = get_cached_loan(lib_code, isbn)
+    cached = get_cached_loan(lib_code, clean_isbn)
     if cached:
         return cached
     
@@ -271,7 +301,7 @@ async def fetch_loan_status_single(
     params = {
         "authKey": DATA4LIBRARY_KEY,
         "libCode": lib_code,
-        "isbn13": isbn,
+        "isbn13": clean_isbn,
         "format": "json"
     }
     
@@ -301,9 +331,20 @@ async def fetch_loan_status_single(
             # 정보나루 에러 응답(outOflimit 등) 감지: 미소장으로 오판/24시간 캐싱하지 않도록 방어
             response_body = data.get("response", {})
             if response_body.get("errCode") or response_body.get("error"):
-                logger.warning(f"Data4Library bookExist error ({lib_code}, {isbn}): {response_body}")
-                err_code = response_body.get("errCode") or response_body.get("error") or "api_error"
-                asyncio.create_task(report_external_api_failure("data4library", str(err_code)[:40]))
+                err_code = str(response_body.get("errCode") or response_body.get("error") or "api_error").strip()
+                if err_code in _DATA4LIBRARY_INPUT_ERR_CODES:
+                    # ISBN 형식 오류 등 클라이언트 입력 오류는 외부 API 장애가 아니므로 알림 제외 및 미소장 캐싱
+                    logger.warning(f"Data4Library bookExist input error ({lib_code}, {clean_isbn}): {response_body}")
+                    result = {
+                        "available": None,
+                        "status": "미소장",
+                        "updated_at": datetime.now().isoformat()
+                    }
+                    set_cached_loan(lib_code, clean_isbn, result)
+                    return result
+
+                logger.warning(f"Data4Library bookExist error ({lib_code}, {clean_isbn}): {response_body}")
+                asyncio.create_task(report_external_api_failure("data4library", err_code[:40]))
                 return {
                     "available": None,
                     "status": "확인중",
@@ -332,7 +373,7 @@ async def fetch_loan_status_single(
                 }
             
             # 캐시 저장
-            set_cached_loan(lib_code, isbn, result)
+            set_cached_loan(lib_code, clean_isbn, result)
             return result
             
     except asyncio.TimeoutError:
@@ -386,14 +427,22 @@ async def fetch_loan_status_batch(
             resolved_code = LIBRARY_CODE_MAP[library_name]
     lib_code = resolved_code or PANGYO_LIB_CODE
     
-    # ISBN이 있는 책만 필터링
-    books_with_isbn = [
-        book for book in books 
-        if book.get('isbn') and book.get('isbn').strip()
-    ]
+    # 유효한 ISBN-13(숫자 13자리)을 가진 책만 필터링 (10자리/세트 코드 등 비정상 ISBN은 API 호출 제외)
+    books_with_isbn = []
+    for book in books:
+        clean_isbn = normalize_isbn13(book.get('isbn'))
+        if clean_isbn:
+            books_with_isbn.append((book, clean_isbn))
     
     if not books_with_isbn:
-        return {}
+        return {
+            book['id']: {
+                "available": None,
+                "status": "미소장",
+                "updated_at": datetime.now().isoformat()
+            }
+            for book in books
+        }
     
     # 병렬 조회 (전역 세마포어로 동시 요청 제한)
     semaphore = get_semaphore()
@@ -406,8 +455,8 @@ async def fetch_loan_status_batch(
     timeout = aiohttp.ClientTimeout(total=20)
     async with aiohttp.ClientSession(timeout=timeout) as session:
         tasks = [
-            fetch_with_sem(session, book['isbn'])
-            for book in books_with_isbn
+            fetch_with_sem(session, clean_isbn)
+            for _book, clean_isbn in books_with_isbn
         ]
         
         # 모든 요청 실행
@@ -416,8 +465,8 @@ async def fetch_loan_status_batch(
     # 결과 매핑
     loan_info = {}
     
-    # 1. ISBN이 있는 책들의 결과 매핑
-    for book, result in zip(books_with_isbn, results):
+    # 1. 유효한 ISBN-13이 있는 책들의 결과 매핑
+    for (book, _clean_isbn), result in zip(books_with_isbn, results):
         if not isinstance(result, Exception):
             loan_info[book['id']] = result
         else:
@@ -428,7 +477,7 @@ async def fetch_loan_status_batch(
                 "updated_at": datetime.now().isoformat()
             }
             
-    # 2. ISBN이 없는 책이나 결과가 누락된 책 처리
+    # 2. ISBN이 없거나 비정상 형식(비-ISBN13)인 책 처리
     for book in books:
         if book['id'] not in loan_info:
             loan_info[book['id']] = {
@@ -441,7 +490,7 @@ async def fetch_loan_status_batch(
     if len(books_with_isbn) >= 5:
         all_failed = all(
             loan_info[book['id']].get("status") == "확인중"
-            for book in books_with_isbn
+            for book, _clean_isbn in books_with_isbn
         )
         if all_failed:
             asyncio.create_task(

@@ -33,7 +33,7 @@
   - **`class_no` 폴백**: `callNumbers` 내부가 아닌 상위 `doc["class_no"]`에 내려오는 도서관이 많으므로 `cn.get("class_no") or doc.get("class_no")` 순서로 추출합니다.
   - **별치기호 정제**: `separate_shelf_name`이 4자 이하 짧은 기호(`그`, `아`, `유`)면 `name` 우선, 긴 설명문(`엄마와어린이(별치 JM)`)이면 `separate_shelf_code`(`JM`) 우선 사용 후 `^E([가-힣])` 내부 영문 접두어를 제거합니다.
   - **2차 웹 통합검색 폴백 (`fetch_callno_from_library_web`)**: `itemSrch`에서 청구기호가 누락되거나 API 오류가 발생했을 때, 주요 공공도서관 표준 솔루션(서울시교육청 `*.sen.go.kr` 등 WhaleSoft v1/v2, 지자체 표준 `plusSearchResultList.do` Ecomedia 계열)에서 ISBN 13자리 1:1 일치 도서의 청구기호를 추출합니다.
-- **필터링**: ISBN이 없는 도서는 API를 호출하지 않고 즉시 `미소장`으로 처리합니다.
+- **필터링 (ISBN-13 엄격 검증 & 오탐 방지)**: `normalize_isbn13()`으로 하이픈/공백 제거 후 **숫자 13자리 ISBN**이 아닌 도서(빈 값, 10자리 구 ISBN, 알라딘 세트 코드 `K...` 등)는 `bookExist`/`itemSrch` API를 호출하지 않고 즉시 `미소장` 처리합니다. 또한 정보나루의 입력값 오류(`isbnLengthErr`, `isbnErr`)는 외부 API 장애 알림(`report_external_api_failure`) 대상에서 제외해 오탐 경보를 차단합니다.
 
 ### 3. 프론트엔드 처리 원칙 (`frontend/components/BookItem.tsx`, `frontend/app/book/[id]/BookDetailClient.tsx`)
 - **비로그인 전면 개방**: 로그인 여부와 무관하게 사용자가 도서관을 선택(`localStorage` 저장)하면 목록·상세 모두에서 실시간 대출 가능 여부를 즉시 조회·노출합니다.
